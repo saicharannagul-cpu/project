@@ -15,9 +15,23 @@ def main() -> int:
     parser.add_argument("--release-id", required=True)
     parser.add_argument("--models-dir", type=Path, default=MODELS)
     parser.add_argument("--releases-dir", type=Path, default=ROOT / "models" / "releases")
+    parser.add_argument("--key-id", default="",
+                        help="embed Ed25519 signatures under this signer id "
+                             "(seed read from DK_SIGNING_KEY)")
     args = parser.parse_args()
+    signer = None
+    if args.key_id:
+        import os
+        try:
+            seed = bytes.fromhex(os.environ.get("DK_SIGNING_KEY", "").strip())
+        except ValueError:
+            parser.error("DK_SIGNING_KEY is not valid hex")
+        if len(seed) != 32:
+            parser.error("DK_SIGNING_KEY must hold the 32-byte seed hex")
+        signer = (args.key_id, seed)
     try:
-        result = archive_current_models(args.models_dir, args.releases_dir, args.release_id)
+        result = archive_current_models(args.models_dir, args.releases_dir,
+                                        args.release_id, signer=signer)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))

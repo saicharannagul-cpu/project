@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restore a SHA-256-verified model release and snapshot the active artifacts first."""
+"""Restore a signature-verified model release and snapshot the active artifacts first."""
 from __future__ import annotations
 import argparse
 import json
@@ -16,10 +16,16 @@ def main() -> int:
     parser.add_argument("--models-dir", type=Path, default=MODELS)
     parser.add_argument("--releases-dir", type=Path, default=ROOT / "models" / "releases")
     parser.add_argument("--snapshots-dir", type=Path, default=ROOT / "models" / "rollback-snapshots")
+    parser.add_argument("--require-signatures", action="store_true",
+                        help="refuse releases with missing signatures "
+                             "(bad signatures always refuse)")
+    parser.add_argument("--trusted-keys", type=Path, default=None)
     args = parser.parse_args()
     try:
         result = restore_model_release(
-            args.models_dir, args.releases_dir, args.release_id, args.snapshots_dir
+            args.models_dir, args.releases_dir, args.release_id, args.snapshots_dir,
+            trusted_keys_dir=args.trusted_keys,
+            require_signatures=args.require_signatures or None,
         )
     except (OSError, ValueError, KeyError) as exc:
         parser.error(str(exc))

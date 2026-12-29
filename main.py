@@ -91,7 +91,10 @@ def cmd_batch(args: argparse.Namespace) -> int:
 
 def cmd_status(args: argparse.Namespace) -> int:
     from database.repository import Repository, ThreatIndex
+    from detection.evidence_aggregator import THRESHOLD_VERSION
+    from knowledge_base import get_kb_version
     from models.prediction import available_models, load_model, load_metadata
+    from models.signing import verify_file
     from config.settings import MODELS
     idx = ThreatIndex.load()
     model_names = ("url_model", "message_model", "brand_model", "category_model")
@@ -108,13 +111,16 @@ def cmd_status(args: argparse.Namespace) -> int:
             schema_ok = metadata.get("training_policy_version") == "curated-official-domain-negatives-v1"
         else:
             schema_ok = metadata.get("feature_schema_version") == "category-kb-taxonomy-v1"
+        artifact_path = MODELS / f"{model_name}.joblib"
         runtime_models[model_name] = {
-            "artifact_exists": (MODELS / f"{model_name}.joblib").is_file(),
+            "artifact_exists": artifact_path.is_file(),
             "metadata_exists": (MODELS / f"{model_name}.metadata.json").is_file(),
             "integrity_loadable": artifact_loaded,
             "schema_compatible": schema_ok,
             "runtime_ready": bool(artifact_loaded and schema_ok),
             "version": metadata.get("version", "none"),
+            "signature": (verify_file(artifact_path).status
+                          if artifact_path.is_file() else "no-artifact"),
         }
     version_file = ROOT / "VERSION"
     engine_version = version_file.read_text(encoding="utf-8").strip() if version_file.is_file() else "unknown"
@@ -127,6 +133,9 @@ def cmd_status(args: argparse.Namespace) -> int:
         db_error = ""
     info = {
         "engine_version": engine_version,
+        "kb_version": get_kb_version(),
+        "threshold_version": THRESHOLD_VERSION,
+        "threat_snapshot_version": idx.snapshot_version,
         "expected_models": list(model_names),
         "strict_ready": strict_ready,
         "database_tables": db_counts,
@@ -201,7 +210,9 @@ def main() -> int:
 
     for name, script in [("collect", "collect_data"), ("clean", "clean_data"),
                          ("train", "train_models"), ("evaluate", "evaluate_models"),
-                         ("update", "update_intelligence"), ("report", "generate_reports")]:
+                         ("update", "update_intelligence"), ("report", "generate_reports"),
+                         ("sign-release", "sign_release"),
+                         ("verify-release", "verify_release")]:
         p = sub.add_parser(name, help=f"run scripts/{script}.py")
         p.add_argument("extra", nargs="*", help="arguments passed to the script")
         if name == "train":

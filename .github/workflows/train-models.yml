@@ -63,6 +63,18 @@ jobs:
       - name: Run regression tests
         run: python -m pytest -q tests
 
+      # Phase 2: sign fresh artifacts when the release ceremony secret is
+      # configured; otherwise report and continue unsigned (forks, dry runs).
+      - name: Sign release artifacts
+        if: ${{ secrets.DK_SIGNING_KEY != '' }}
+        env:
+          DK_SIGNING_KEY: ${{ secrets.DK_SIGNING_KEY }}
+          DK_SIGNING_KEY_ID: ${{ secrets.DK_SIGNING_KEY_ID }}
+        run: python scripts/sign_release.py
+
+      - name: Verify release signatures
+        run: python scripts/verify_release.py --require-models ${{ secrets.DK_SIGNING_KEY != '' && '--strict' || '' }}
+
       - name: Upload trained models and evaluation reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -70,6 +82,7 @@ jobs:
           name: digital-kavach-models-${{ github.run_number }}
           path: |
             models/saved/*.joblib
+            models/saved/*.joblib.sig
             models/saved/*.metadata.json
             data/reports/training_summary.json
             data/reports/url_model_comparison.json

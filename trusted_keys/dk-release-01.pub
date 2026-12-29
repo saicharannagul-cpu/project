@@ -1,0 +1,9 @@
+{
+  "format": "digital-kavach-pubkey/v1",
+  "key_id": "dk-release-01",
+  "algorithm": "Ed25519",
+  "public_key_hex": "8ef922298796af33ad62e16c9633910c6c2d60506680c67d24029f126bac15d6",
+  "created": "2026-12-29",
+  "owner": "Digital Kavach release ceremony",
+  "status": "active"
+}

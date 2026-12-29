@@ -211,6 +211,12 @@ class RiskEngine:
 
         matched = [x.as_dict() for x in signals if x.weight != 0]
         sources = sorted({x.source for x in signals})
+        model_details = self._build_model_details(
+            res.input_type, res.details, aggregation.model_outputs, self)
+        index = getattr(self, "index", None)
+        kb_version = getattr(index, "kb_version", "unknown") or "unknown"
+        snapshot_version = getattr(index, "snapshot_version", "unknown") or "unknown"
+        res.details["kb_integrity"] = getattr(index, "kb_status", "unknown")
         expl = self._explain(verdict, signals, res, dims)
         category_output = res.details.get("category_prediction")
         if isinstance(category_output, dict) and category_output.get("category"):
@@ -229,14 +235,110 @@ class RiskEngine:
                                         if res.input_type == "message"
                                         else getattr(getattr(self, "url_detector", None), "model_version", "none")),
                          model_outputs=aggregation.model_outputs,
-                         evidence_aggregation=aggregation.as_dict())
+                         evidence_aggregation=aggregation.as_dict(),
+                         model_details=model_details,
+                         kb_version=kb_version,
+                         threat_snapshot_version=snapshot_version)
         if getattr(self, "log_predictions", False):
             try:
                 Repository().log_prediction(res.input_type, verdict, score, conf,
-                                            matched[:20], out.model_version)
+                                            matched[:20], out.model_version,
+                                            kb_version=kb_version,
+                                            threat_snapshot_version=snapshot_version)
             except Exception as exc:                              # noqa: BLE001
                 log.debug("prediction log skipped: %s", exc)
         return out
+
+    @staticmethod
+    def _build_model_details(input_type: str, details: Any, outputs: Any,
+                             engine: Any) -> list[dict[str, Any]]:
+        """Per-model evidence ledger (Phase 2, GAP-025 / I-02).
+
+        ``calibrated`` is False for every model: the detectors never apply a
+        score calibrator, so scores are uncalibrated specialist signals, not
+        probabilities. ``applicability`` records whether the model natively
+        applied (``direct``), fired on an embedded link (``embedded``), ran
+        as a sub-analysis (``auxiliary``), was distribution-guarded
+        (``suppressed:<reason>``), or did not run at all.
+        """
+        details = details if isinstance(details, dict) else {}
+        outputs = outputs if isinstance(outputs, dict) else {}
+        # Detector versions; robust when _combine is exercised on a bare
+        # __new__ instance (tests) that never ran __init__.
+        url_detector = getattr(engine, "url_detector", None)
+        message_detector = getattr(engine, "message_detector", None)
+        url_version = getattr(url_detector, "model_version", "none") or "none"
+        message_version = getattr(message_detector, "model_version", "none") or "none"
+        category_version = getattr(message_detector, "category_model_version", "none") or "none"
+        brand_version = getattr(getattr(url_detector, "domains", None),
+                                "brand_model_version", "none") or "none"
+
+        embedded = details.get("embedded_specialist_outputs") or []
+        embedded = [item for item in embedded if isinstance(item, dict)]
+        embedded_url = [item.get("url_model_score") for item in embedded
+                        if isinstance(item.get("url_model_score"), (int, float))]
+        embedded_brand = [item.get("brand_model_score") for item in embedded
+                          if isinstance(item.get("brand_model_score"), (int, float))]
+
+        def _max_latency(key: str) -> float | None:
+            values = [item.get(key) for item in embedded
+                      if isinstance(item.get(key), (int, float))]
+            return round(max(values), 2) if values else None
+
+        def _entry(name: str, version: str, score: Any, applicability: str,
+                   latency: Any) -> dict[str, Any]:
+            return {
+                "name": name,
+                "version": version,
+                "score": (round(float(score), 6) if isinstance(score, (int, float)) else None),
+                "calibrated": False,
+                "applicability": ("unavailable" if version == "none" else applicability),
+                "latency_ms": (round(float(latency), 2)
+                               if isinstance(latency, (int, float)) else None),
+            }
+
+        native = input_type in {"url", "domain"}
+        url_applicability = "not_applicable"
+        url_latency: Any = None
+        if native:
+            guard = details.get("ml_applicability")
+            if guard in (None, "in_distribution"):
+                url_applicability = "direct"
+            else:
+                url_applicability = f"suppressed:{guard}"
+            url_latency = details.get("ml_latency_ms")
+        elif embedded_url:
+            url_applicability = "embedded"
+            url_latency = _max_latency("url_model_latency_ms")
+
+        message_applicability = ("direct" if input_type == "message" else "not_applicable")
+        brand_applicability = "not_applicable"
+        brand_latency: Any = details.get("domain_brand_model_latency_ms")
+        if input_type == "domain":
+            brand_applicability = "direct"
+        elif native:
+            brand_applicability = "auxiliary"
+        elif embedded_brand:
+            brand_applicability = "embedded"
+            brand_latency = _max_latency("brand_model_latency_ms")
+
+        category = outputs.get("category_model")
+        category_score = category.get("score") if isinstance(category, dict) else None
+        category_applicability = ("descriptive" if input_type == "message"
+                                  else "not_applicable")
+
+        return [
+            _entry("url_model", url_version, outputs.get("url_model"),
+                   url_applicability, url_latency),
+            _entry("message_model", message_version, outputs.get("message_model"),
+                   message_applicability, details.get("ml_latency_ms")
+                   if input_type == "message" else None),
+            _entry("brand_model", brand_version, outputs.get("brand_model"),
+                   brand_applicability, brand_latency),
+            _entry("category_model", category_version, category_score,
+                   category_applicability, details.get("category_model_latency_ms")
+                   if input_type == "message" else None),
+        ]
 
     @staticmethod
     def _explain(verdict: str, signals: list[Signal], res: DetectionResult,

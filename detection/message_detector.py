@@ -135,7 +135,11 @@ class MessageDetector:
 
         # 2) Optional offline text model.
         if self.model is not None:
+            import time as _time
+
+            _ml_start = _time.perf_counter()
             p = predict_proba(self.model, [raw])
+            details["ml_latency_ms"] = round((_time.perf_counter() - _ml_start) * 1000, 2)
             details["ml_score"] = round(float(p[0]), 4)
             details["ml_note"] = "Model output is a risk signal, not a guaranteed probability of fraud."
             if details["ml_score"] >= 0.75:
@@ -149,11 +153,16 @@ class MessageDetector:
         # category only; category prediction never increases risk on its own.
         if self.category_model is not None:
             try:
+                import time as _time
+
+                _cat_start = _time.perf_counter()
                 category = str(self.category_model.predict([raw])[0])
                 category_score = None
                 if hasattr(self.category_model, "predict_proba"):
                     probabilities = self.category_model.predict_proba([raw])[0]
                     category_score = float(max(probabilities))
+                details["category_model_latency_ms"] = round(
+                    (_time.perf_counter() - _cat_start) * 1000, 2)
                 details["category_prediction"] = {
                     "category": category,
                     "score": round(category_score, 4) if category_score is not None else None,
@@ -179,6 +188,8 @@ class MessageDetector:
             embedded_specialist_outputs.append({
                 "url_model_score": r.details.get("ml_score"),
                 "brand_model_score": r.details.get("domain_brand_model_score"),
+                "url_model_latency_ms": r.details.get("ml_latency_ms"),
+                "brand_model_latency_ms": r.details.get("domain_brand_model_latency_ms"),
                 "analysis_valid": r.details.get("valid", True),
             })
             for s in r.signals:

@@ -81,7 +81,12 @@ class DomainDetector:
         plausible = any(t in folded_host for t in tokens)
         if (self.brand_model is not None and plausible
                 and not any(m.kind == "official" for m in matches)):
+            import time as _time
+
+            _brand_start = _time.perf_counter()
             p = predict_proba(self.brand_model, [reg])[0]
+            details["brand_model_latency_ms"] = round(
+                (_time.perf_counter() - _brand_start) * 1000, 2)
             details["brand_model_score"] = round(float(p), 4)
             details["brand_model_note"] = "Trained on synthetic .example lookalikes; weak signal only."
             if p >= 0.85 and not any(m.kind in ("homoglyph", "typosquat", "deceptive_subdomain") for m in matches):

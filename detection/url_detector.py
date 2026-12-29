@@ -164,11 +164,15 @@ class URLDetector:
 
         # 4) Optional offline ML score. Never presented as a fraud probability.
         if self.model is not None:
+            import time as _time
+
             from features.url_features import ML_FEATURES
             import numpy as np
             d = extract_url_features(norm)
             vec = np.array([[d[k] for k in ML_FEATURES]], dtype=float)
+            _ml_start = _time.perf_counter()
             score = predict_proba_features(self.model, vec)
+            details["ml_latency_ms"] = round((_time.perf_counter() - _ml_start) * 1000, 2)
             details["ml_score"] = round(float(score[0]), 4)
             details["ml_note"] = "Model output is a risk signal, NOT a calibrated real-world fraud probability."
             # Distribution-shift guard: PhiUSIIL legitimate rows were collected as
