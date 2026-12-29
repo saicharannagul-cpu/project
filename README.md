@@ -175,3 +175,5 @@ python scripts/healthcheck.py
 ```
 
 The read-only health check inspects SQLite integrity and required tables and reports model-artifact metadata presence. It does not deserialize joblib models or print submitted message/URL content. It is a local health check, not hosted monitoring or an authenticated remote service.
+#   p r o j e c t  
+ 
