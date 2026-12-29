@@ -1,7 +1,8 @@
 """Exact regression cases reported by the project owner on 2026-12-24.
 
 These are user-provided examples, not independent benchmark data. Risky examples
-must never be silently classified SAFE; benign controls must remain SAFE.
+must never be silently cleared; benign controls must never be accused
+(SCAM/SUSPICIOUS).
 """
 import pytest
 
@@ -61,8 +62,8 @@ def engine():
 def test_user_reported_eight_message_regressions(engine, label, message, expected):
     result = engine.scan_message(message)
     if expected == "safe":
-        assert result.verdict == "SAFE", (
-            f"{label}: expected SAFE, got {result.verdict} "
+        assert result.verdict not in {"SCAM", "SUSPICIOUS"}, (
+            f"{label}: benign case accused, got {result.verdict} "
             f"({result.risk_score}) {result.matched_indicators}"
         )
     else:

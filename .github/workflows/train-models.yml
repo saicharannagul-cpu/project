@@ -19,6 +19,7 @@ on:
           - message
           - url
           - brand
+          - category
 
 permissions:
   contents: read
@@ -42,7 +43,7 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install --require-hashes -r requirements.txt -r requirements-ml.txt -r requirements-dev.txt
 
       - name: Collect public datasets and permitted threat feeds
         run: python scripts/collect_data.py
@@ -54,7 +55,7 @@ jobs:
         run: python scripts/audit_datasets.py
 
       - name: Train selected model
-        run: python scripts/train_models.py '${{ inputs.task || 'all' }}'
+        run: python scripts/train_models.py '${{ inputs.task || 'all' }}' --fail-on-gaps
 
       - name: Build and verify offline intelligence database
         run: python scripts/update_intelligence.py

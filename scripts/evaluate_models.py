@@ -8,7 +8,6 @@ import json
 import sys
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 
@@ -18,6 +17,7 @@ from config.settings import DATA, DATA_REPORTS, MODELS, REPORTS, KB        # noq
 from datasets.downloaders import utcnow                                     # noqa: E402
 from features.url_features import ML_FEATURES, extract_url_features          # noqa: E402
 from models.evaluation.metrics import compute_metrics, plot_confusion_matrix  # noqa: E402
+from models.prediction import load_model                                     # noqa: E402
 from detection.risk_engine import RiskEngine                                 # noqa: E402
 from tests.eval_cases import CASES                                            # noqa: E402
 
@@ -51,7 +51,11 @@ def evaluate() -> dict:
                           "Brand model (synthetic .example test)")
 
     # ---------------- external / distribution-shift evaluation ----------------
-    model = joblib.load(MODELS / "url_model.joblib")
+    # Load through the integrity-checked path, never raw joblib (GAP-034).
+    model = load_model("url_model")
+    if model is None:
+        raise FileNotFoundError(
+            "A trusted url_model.joblib is required (missing or failed integrity check).")
     pt = pd.read_csv(PROC / "phishtank_verified.csv", encoding="utf-8", dtype=str).sort_values("submission_time")
     recent = pt.tail(max(1, int(len(pt) * 0.2))).sample(min(4000, len(pt) // 5), random_state=42)
     Xp = np.asarray([[extract_url_features(u)[k] for k in ML_FEATURES] for u in recent["url"]], dtype=np.float32)
@@ -88,7 +92,10 @@ def evaluate() -> dict:
         "sample_fp_urls": fp["url"].head(8).tolist(), "sample_fn_urls": fn["url"].head(8).tolist(),
         "note": "FP and FN are reported separately; accuracy is not the optimisation target.",
     }
-    msg_model = joblib.load(MODELS / "message_model.joblib")
+    msg_model = load_model("message_model")
+    if msg_model is None:
+        raise FileNotFoundError(
+            "A trusted message_model.joblib is required (missing or failed integrity check).")
     hold = pd.read_csv(PROC / "holdout_eval.csv", encoding="utf-8")
     hp = msg_model.predict(hold["text"].astype(str).tolist())
     hm = compute_metrics(hold["label_bin"].to_numpy(), hp)
@@ -108,11 +115,14 @@ def evaluate() -> dict:
              engine.scan_qr_payload(c["value"]))
         rows.append({**c, "verdict": r.verdict, "score": r.risk_score,
                      "confidence": r.confidence, "evidence": r.evidence_sources})
-    safe_cases = [r for r in rows if r["expected"] == "safe"]
+    # 7-way verdicts: only SCAM/SUSPICIOUS accuse. Non-risk expectations
+    # (safe_sufficient/unverified/insufficient/invalid) must never accuse.
+    safe_cases = [r for r in rows if r["expected"] not in ("suspicious_or_scam", "scam")]
     risk_cases = [r for r in rows if r["expected"] in ("suspicious_or_scam", "scam")]
     scam_cases = [r for r in rows if r["expected"] == "scam"]
-    fp_sys = [r for r in safe_cases if r["verdict"] != "SAFE"]
-    fn_sys = [r for r in risk_cases if r["verdict"] == "SAFE"]
+    accusatory = {"SCAM", "SUSPICIOUS"}
+    fp_sys = [r for r in safe_cases if r["verdict"] in accusatory]
+    fn_sys = [r for r in risk_cases if r["verdict"] not in accusatory]
     scam_missed = [r for r in scam_cases if r["verdict"] != "SCAM"]
     out["end_to_end"] = {
         "cases": rows, "total_cases": len(rows),

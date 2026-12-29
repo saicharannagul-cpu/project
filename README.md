@@ -44,7 +44,8 @@ Unknown or malformed inputs must not be interpreted as proof of safety. A low ri
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
+# Full stack (model training + tests): pip install --require-hashes -r requirements.txt -r requirements-ml.txt -r requirements-dev.txt
 Copy-Item .env.example .env
 python main.py status
 ```
@@ -55,7 +56,8 @@ python main.py status
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
+# Full stack (model training + tests): pip install --require-hashes -r requirements.txt -r requirements-ml.txt -r requirements-dev.txt
 cp .env.example .env
 python main.py status
 ```
@@ -81,7 +83,7 @@ A local browser-based scanner is available without replacing the Python detectio
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install --require-hashes -r requirements.txt
 streamlit run app.py
 ```
 
@@ -96,6 +98,7 @@ The audit baseline is `main` commit `e208071bdea3fdccc126dbd025a5c61b8f1d3115` (
 ## Tests
 
 ```powershell
+python -m pip install --require-hashes -r requirements.txt -r requirements-dev.txt
 python -m pytest -q tests
 python scripts/audit_datasets.py
 ```
@@ -105,6 +108,7 @@ The current main-branch CI matrix covers Windows and Ubuntu with Python 3.11 and
 ## Training and data
 
 ```bash
+python -m pip install --require-hashes -r requirements.txt -r requirements-ml.txt
 python main.py collect
 python main.py clean
 python main.py train

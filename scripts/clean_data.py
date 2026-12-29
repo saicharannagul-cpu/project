@@ -98,12 +98,12 @@ def _remove_holdout_overlap(train: pd.DataFrame, holdout: pd.DataFrame) -> tuple
 
 
 def _extract(zip_name: str, member_suffix: str, out_name: str) -> Path:
+    from datasets.zip_safety import read_first_matching_member
     zp, dest = RAW / zip_name, RAW / out_name
     if dest.exists():
         return dest
-    with zipfile.ZipFile(zp) as z:
-        member = next(n for n in z.namelist() if n.endswith(member_suffix))
-        dest.write_bytes(z.read(member))
+    _, content = read_first_matching_member(zp, member_suffix)
+    dest.write_bytes(content)
     return dest
 
 

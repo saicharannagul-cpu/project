@@ -1,8 +1,10 @@
 """Deterministic end-to-end regression evaluation for the offline risk engine.
 
 The bundled cases are synthetic/curated regression examples, not a representative
-real-world benchmark. This suite reports binary scam-vs-safe metrics and separately
-enforces the expected three-way verdict for each labelled case.
+real-world benchmark. This suite reports binary accusation metrics and separately
+enforces the expected seven-way verdict behaviour for each labelled case:
+risk-bearing labels must accuse (SUSPICIOUS/SCAM) while safe/unverified labels
+must never accuse. Exact verdict mapping is pinned by tests/test_phase1_safety.py.
 """
 from __future__ import annotations
 
@@ -39,19 +41,15 @@ def engine() -> RiskEngine:
 @pytest.mark.parametrize("case", CASES + EXTRA_CASES, ids=lambda c: c["label"])
 def test_curated_end_to_end_regression_cases(engine: RiskEngine, case: dict[str, str]) -> None:
     result = engine.scan(case["value"], case["type"])
-    if case["expected"] == "safe":
-        assert result.verdict == "SAFE", (
-            f"{case['label']}: expected SAFE, got {result.verdict} "
+    if case["expected"] in {"safe", "unverified"}:
+        assert result.verdict not in {"SCAM", "SUSPICIOUS"}, (
+            f"{case['label']}: expected no accusation, got {result.verdict} "
             f"({result.risk_score}) {result.matched_indicators}"
         )
     elif case["expected"] == "scam":
         assert result.verdict == "SCAM", (
             f"{case['label']}: expected SCAM, got {result.verdict} "
             f"({result.risk_score}) {result.matched_indicators}"
-        )
-    elif case["expected"] == "unverified":
-        assert result.verdict == "UNVERIFIED", (
-            f"{case['label']}: expected UNVERIFIED, got {result.verdict}"
         )
     else:
         assert result.verdict in {"SUSPICIOUS", "SCAM"}, (

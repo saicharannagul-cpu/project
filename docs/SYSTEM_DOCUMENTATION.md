@@ -42,7 +42,7 @@ Model files are not necessarily present in a fresh clone because `models/saved/*
 3. Embedded URLs are extracted and passed to URL analysis.
 4. URL analysis checks local threat intelligence, domain reputation, brand impersonation and structural features.
 5. Optional local models contribute bounded evidence when available and applicable.
-6. The risk engine combines evidence and emits SCAM, SUSPICIOUS or SAFE with matched indicators, confidence and a recommended action.
+6. The risk engine combines evidence and emits a seven-way verdict (SCAM, SUSPICIOUS, SAFE_WITH_SUFFICIENT_EVIDENCE, UNVERIFIED, INSUFFICIENT_EVIDENCE, INVALID_INPUT, ANALYSIS_FAILED) with matched indicators, confidence and a recommended action.
 7. Prediction logging is local and can be disabled for a scan.
 
 Sender authenticity is deliberately separate from message-content risk. An unknown sender is not, by itself, proof of a scam.
@@ -57,7 +57,9 @@ A UPI URI represents a payment intent, not a webpage. Its presence alone is not 
 
 - **SCAM:** Strong or corroborated malicious evidence was found. Do not click, pay, install software or share credentials.
 - **SUSPICIOUS:** Some risk evidence exists, but it is not conclusive. Verify independently through an official channel.
-- **SAFE:** No meaningful indicators were found by the current local checks. This is not a guarantee of legitimacy.
+- **SAFE_WITH_SUFFICIENT_EVIDENCE:** Benign context (official-domain reference or genuine-service wording) with no substantial scam evidence. This is not a guarantee of legitimacy.
+- **UNVERIFIED / INSUFFICIENT_EVIDENCE:** No safety conclusion — either no evidence either way, or weak inconclusive indicators.
+- **INVALID_INPUT / ANALYSIS_FAILED:** Nothing analysable was provided, or analysis could not complete; no conclusion is available.
 
 The numeric score is an explainable heuristic, not a calibrated probability of fraud. The confidence field is an evidence-strength estimate, not a statistically calibrated confidence interval.
 

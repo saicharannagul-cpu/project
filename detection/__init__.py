@@ -38,7 +38,8 @@ class DetectionResult:
 @dataclass
 class RiskResult:
     risk_score: float
-    verdict: str                        # SAFE | SUSPICIOUS | SCAM
+    verdict: str                        # 7-way: SCAM | SUSPICIOUS | SAFE_WITH_SUFFICIENT_EVIDENCE
+                                    # | UNVERIFIED | INSUFFICIENT_EVIDENCE | INVALID_INPUT | ANALYSIS_FAILED
     matched_indicators: list[dict[str, Any]]
     explanation: str
     evidence_sources: list[str]

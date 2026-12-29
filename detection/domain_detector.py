@@ -51,7 +51,9 @@ class DomainDetector:
         if not host or "." not in host:
             signals.append(Signal("malformed_host", "domain_reputation", "weak",
                                    "No valid hostname could be parsed.", "URL parser", 0.5, 5))
+            details["valid"] = False
             return DetectionResult("domain", url_or_domain, signals, details)
+        details["valid"] = True
 
         rank = self.index.tranco_ranks.get(reg) or self.index.tranco_ranks.get(host)
         details["tranco_rank"] = rank

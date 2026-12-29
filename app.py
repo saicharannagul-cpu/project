@@ -4,12 +4,30 @@ Run from the repository root with: streamlit run app.py
 """
 from __future__ import annotations
 
+import os
+import secrets
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parent
+
+#: Matches the engine's MAX_MESSAGE_CHARS/MAX_QR_CHARS scan limit so the UI
+#: rejects oversized input before analysis is attempted.
+UI_MAX_INPUT_CHARS = 50_000
+
+
+def is_ui_authorized(provided: str | None) -> bool:
+    """Return True when the UI may be used.
+
+    When ``DK_UI_TOKEN`` is unset the local UI stays open (single-user
+    default). When set, the exact token value is required.
+    """
+    expected = os.environ.get("DK_UI_TOKEN", "")
+    if not expected:
+        return True
+    return secrets.compare_digest(provided or "", expected)
 
 
 @st.cache_resource(show_spinner=False)
@@ -59,8 +77,10 @@ def render_result(result: dict[str, Any]) -> None:
     verdict = str(result.get("verdict", "UNVERIFIED")).upper()
     score = float(result.get("risk_score", 0.0))
     confidence = float(result.get("confidence", 0.0))
-    colors = {"SCAM": "🔴", "SUSPICIOUS": "🟠", "SAFE": "🟢",
-              "UNVERIFIED": "⚪"}
+    colors = {"SCAM": "🔴", "SUSPICIOUS": "🟠",
+              "SAFE_WITH_SUFFICIENT_EVIDENCE": "🟢", "UNVERIFIED": "⚪",
+              "INSUFFICIENT_EVIDENCE": "🟡", "INVALID_INPUT": "⬜",
+              "ANALYSIS_FAILED": "⚠️"}
     st.subheader(f"{colors.get(verdict, '⚪')} {verdict}")
     c1, c2, c3 = st.columns(3)
     c1.metric("Risk score", f"{score:.1f} / 100")
@@ -103,6 +123,14 @@ def main() -> None:
     st.markdown('<p class="dk-subtitle">Offline-first scam and phishing analysis • Local Python engine • No paid AI API</p>',
                 unsafe_allow_html=True)
 
+    if os.environ.get("DK_UI_TOKEN", ""):
+        st.sidebar.header("Access")
+        _token = st.sidebar.text_input("Access token", type="password",
+                                       help="Required because DK_UI_TOKEN is set.")
+        if not is_ui_authorized(_token):
+            st.error("A valid access token is required to use this UI.")
+            st.stop()
+
     with st.sidebar:
         st.header("Scanner")
         scan_type = st.selectbox("Analysis type", ["auto", "message", "url", "qr"],
@@ -118,6 +146,7 @@ def main() -> None:
         value = st.text_area(
             "Paste message, email, URL or QR payload",
             height=190,
+            max_chars=UI_MAX_INPUT_CHARS,
             placeholder="Example: Your bank account will be blocked. Verify immediately at https://example.com",
             help="Do not paste passwords, OTPs, PINs or other secrets.",
         )
@@ -173,7 +202,7 @@ def main() -> None:
         - Shows evidence and a recommended next step instead of only returning a label.
         - Runs locally; it does not require a paid AI service.
         
-        **Important:** Digital Kavach is an assistive screening tool, not a guarantee that a message or website is safe. A SAFE result is not proof of legitimacy. Verify financial requests using the organisation's official app or trusted phone number.
+        **Important:** Digital Kavach is an assistive screening tool, not a guarantee that a message or website is safe. A safe-sufficient, unverified or insufficient-evidence result is not proof of legitimacy. Verify financial requests using the organisation's official app or trusted phone number.
         
         If money has been lost to cyber fraud in India, contact your bank immediately and call **1930** or report at [cybercrime.gov.in](https://cybercrime.gov.in).
         """)

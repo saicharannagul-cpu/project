@@ -1,4 +1,4 @@
-"""Central explainable risk engine (Phase 9).
+"""Central explainable risk engine (Phase 1: 7-way verdicts).
 
 Four evidence classes stay separate:
   1. message-content risk
@@ -6,8 +6,9 @@ Four evidence classes stay separate:
   3. sender authenticity      (reported, NOT added to the score)
   4. verified threat intelligence
 
-Verdicts: SAFE / SUSPICIOUS / SCAM. Model outputs are bounded signals, never
-guaranteed real-world fraud probabilities.
+Verdicts: SCAM / SUSPICIOUS / SAFE_WITH_SUFFICIENT_EVIDENCE / UNVERIFIED /
+INSUFFICIENT_EVIDENCE / INVALID_INPUT / ANALYSIS_FAILED. Model outputs are
+bounded signals, never guaranteed real-world fraud probabilities.
 """
 from __future__ import annotations
 import re
@@ -18,12 +19,14 @@ from database.repository import Repository, ThreatIndex
 from detection import DetectionResult, RiskResult, Signal
 from detection.message_detector import MessageDetector
 from detection.url_detector import URLDetector, analyse_upi_uri
-from detection.evidence_aggregator import EvidenceAggregator
+from detection.evidence_aggregator import (
+    EvidenceAggregator, SAFE_MAX, SCAM_MIN, THRESHOLD_VERSION,
+)
 
 log = get_logger("detection.risk_engine")
 
-SAFE_MAX = 29.9
-SCAM_MIN = 70.0
+__all__ = ["RiskEngine", "ACTIONS", "SAFE_MAX", "SCAM_MIN", "THRESHOLD_VERSION",
+           "MAX_MESSAGE_CHARS", "MAX_URL_CHARS", "MAX_QR_CHARS"]
 
 # Bound untrusted inputs before regex, parsing, network lookups, or model inference.
 MAX_MESSAGE_CHARS = 50_000
@@ -47,7 +50,10 @@ BARE_URL_RE = re.compile(
 
 ACTIONS = {
     "UNVERIFIED": "No evidence either way. Do not enter credentials or OTP. Verify through the service's official app or contact number.",
-    "SAFE": "No high-confidence scam evidence was established. Continue normal caution: never share an OTP, PIN or password, and open banking links only from the official app.",
+    "SAFE_WITH_SUFFICIENT_EVIDENCE": "Benign context was established (an official-domain reference or genuine-service wording) and no substantial scam evidence was found. This is still not a guarantee: never share an OTP, PIN or password, and open banking links only from the official app.",
+    "INSUFFICIENT_EVIDENCE": "Weak indicators were observed but are inconclusive — this is not proof of fraud and not proof of safety. Do not click, pay, install anything or share codes. Verify through official channels. If in doubt, call 1930 or visit cybercrime.gov.in.",
+    "INVALID_INPUT": "Nothing analysable was provided. Paste a message, URL or QR payload and try again. Never test with real passwords, OTPs or PINs.",
+    "ANALYSIS_FAILED": "Analysis could not complete safely, so no conclusion is available. Treat the input as unverified: do not enter credentials or OTP. Retry once; if it persists, report the issue without pasting sensitive content.",
     "SUSPICIOUS": "Do not click, pay, install anything or share codes. Verify through the official app/website or the number on your card. If in doubt, call 1930 or visit cybercrime.gov.in.",
     "SCAM": "Do not respond, transfer money, scan the code or share any code. Block the sender and report to the 1930 helpline / cybercrime.gov.in. If money was sent, contact your bank immediately.",
 }
@@ -196,8 +202,11 @@ class RiskEngine:
             conf = 0.65
         elif independent == 1:
             conf = 0.5
-        if verdict in {"SAFE", "UNVERIFIED"}:
+        if verdict in {"SAFE_WITH_SUFFICIENT_EVIDENCE", "UNVERIFIED",
+                       "INSUFFICIENT_EVIDENCE"}:
             conf = min(conf, 0.6)
+        if verdict in {"INVALID_INPUT", "ANALYSIS_FAILED"}:
+            conf = 0.2
         conf = round(min(0.95, max(0.2, conf)), 2)
 
         matched = [x.as_dict() for x in signals if x.weight != 0]
@@ -210,12 +219,6 @@ class RiskEngine:
                 "this is descriptive classification, not proof that the message is fraudulent."
             )
         recommended_action = ACTIONS[verdict]
-        if verdict == "SAFE" and any(signal.weight > 0 for signal in signals):
-            recommended_action = (
-                "Weak indicators were observed, but they do not establish a scam. "
-                "This is not proof of fraud. Continue normal caution: never share "
-                "an OTP, PIN or password, and open banking links only from the official app."
-            )
         out = RiskResult(risk_score=score, verdict=verdict, matched_indicators=matched,
                          explanation=expl, evidence_sources=sources, confidence=conf,
                          recommended_action=recommended_action,
@@ -238,6 +241,12 @@ class RiskEngine:
     @staticmethod
     def _explain(verdict: str, signals: list[Signal], res: DetectionResult,
                  dims: dict[str, float]) -> str:
+        if verdict == "INVALID_INPUT":
+            return ("No analysable content was provided (empty input or an "
+                    "unparseable URL/host). No assessment was performed.")
+        if verdict == "ANALYSIS_FAILED":
+            return ("Analysis could not complete safely. No evidence either way; "
+                    "do not enter credentials or OTP.")
         positives = [s for s in signals if s.weight > 0]
         if not positives:
             return ("No scam indicators were found. This is not a certificate of safety: "
@@ -274,10 +283,10 @@ class RiskEngine:
     # ------------------------------------------------------------ public API
     @staticmethod
     def _error_result(input_type: str, value: Any, exc: Exception) -> RiskResult:
-        """Return an explicit unverified result without leaking exception details."""
+        """Return an explicit analysis-failed result without leaking details."""
         return RiskResult(
             risk_score=0.0,
-            verdict="UNVERIFIED",
+            verdict="ANALYSIS_FAILED",
             matched_indicators=[{
                 "id": "ERROR_HANDLED", "group": "input_error", "severity": "info",
                 "description": f"Analysis could not complete ({type(exc).__name__}). No safety conclusion is available.",
@@ -286,7 +295,7 @@ class RiskEngine:
             explanation="Analysis failed safely. No evidence either way; do not enter credentials or OTP.",
             evidence_sources=["Public API exception boundary"],
             confidence=0.2,
-            recommended_action=ACTIONS["UNVERIFIED"],
+            recommended_action=ACTIONS["ANALYSIS_FAILED"],
             dimensions={"message_content_risk": 0.0, "domain_reputation_risk": 0.0,
                         "sender_authenticity_risk": 0.0, "verified_threat_intelligence": 0.0},
             sender_authenticity="not_assessed", input_type=input_type, model_version="none",

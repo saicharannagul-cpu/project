@@ -72,7 +72,7 @@ A dependency, comment, metadata field, or README claim is not sufficient evidenc
 | Temporal URL benchmark audit | Yes | Test-only | Validates timestamp, provenance, URL/domain separation and snapshot hashes; it does not itself train a model. | `scripts/audit_url_temporal_validation.py` |
 | Message validation audit | Yes | Test-only | Checks provenance, labels, language coverage and duplicates without printing message text. | `scripts/audit_message_validation.py` |
 | Risk signal aggregation | Yes | Active | Separates message, domain, sender, and threat-intelligence evidence classes. | `detection/risk_engine.py::_dimensions`, `_combine` |
-| Threshold-based verdict | Yes | Active | Maps bounded risk score to SAFE, SUSPICIOUS or SCAM using fixed thresholds. | `detection/risk_engine.py::SAFE_MAX`, `SCAM_MIN`, `_combine` |
+| Threshold-based verdict | Yes | Active | Maps bounded risk score to seven-way verdicts using fixed thresholds. | `detection/evidence_aggregator.py::SAFE_MAX`, `SCAM_MIN`, `THRESHOLD_VERSION` |
 | Confidence indicator | Yes | Active | Derives a heuristic confidence indicator from evidence counts/classes; not a calibrated fraud probability. | `detection/risk_engine.py::_combine` |
 | Evidence/explanation generation | Yes | Active | Returns matched signals, evidence sources and recommended action. | `detection/risk_engine.py::_explain`, `RiskResult.as_dict` |
 | Database persistence | Conditional | Conditional | Stores threat data, metadata and optional prediction logs in SQLite. | `database/repository.py::Repository`; `detection/risk_engine.py` |

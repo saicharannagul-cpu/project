@@ -27,9 +27,11 @@ def engine():
     "आपका ओटीपी 482913 है। इसे किसी के साथ साझा न करें।",
     "तुमचा ओटीपी 482913 आहे. कोणालाही देऊ नका.",
 ])
-def test_legitimate_messages_are_safe(engine, msg):
+def test_legitimate_messages_are_never_accused(engine, msg):
     r = engine.scan_message(msg)
-    assert r.verdict == "SAFE", f"false positive: {msg[:50]} -> {r.risk_score} {r.matched_indicators}"
+    assert r.verdict not in {"SCAM", "SUSPICIOUS"}, (
+        f"false positive: {msg[:50]} -> {r.verdict} {r.risk_score} {r.matched_indicators}"
+    )
 
 
 @pytest.mark.parametrize("msg", [
@@ -68,9 +70,9 @@ def test_pattern_requires_multiple_indicator_groups():
     assert pattern_hits("Share your OTP and pay the processing fee now.") != []
 
 
-def test_empty_message(engine):
+def test_empty_message_is_invalid_input(engine):
     r = engine.scan_message("")
-    assert r.verdict == "SAFE" and r.risk_score == 0
+    assert r.verdict == "INVALID_INPUT" and r.risk_score == 0
 
 
 def test_sender_authenticity_is_separate(engine):
@@ -105,12 +107,12 @@ def test_courier_and_utility_patterns_are_context_specific():
     assert [p["pattern_id"] for p in pattern_hits(elec)] == ["IN-ELEC-001"]
 
 
-def test_legitimate_government_and_utility_messages_are_safe(engine):
+def test_legitimate_government_and_utility_messages_have_sufficient_evidence(engine):
     for msg in ("Your income tax refund of Rs 4,500 has been credited to your account. "
                 "No action is required.",
                 "Dear customer, your electricity bill of Rs 1,240 is due on 20 Dec. "
                 "Pay through the official app or at any authorised centre."):
-        assert engine.scan_message(msg).verdict == "SAFE"
+        assert engine.scan_message(msg).verdict == "SAFE_WITH_SUFFICIENT_EVIDENCE"
 
 
 
@@ -220,7 +222,9 @@ def test_unseen_style_multilingual_and_code_switched_scam_messages(engine, msg):
     "Aapka refund original payment method par process ho gaya hai. Koi action lene ki zaroorat nahi.",
     "तुमचे KYC पूर्ण झाले आहे. कोणतीही अतिरिक्त माहिती किंवा OTP देण्याची गरज नाही.",
 ])
-def test_multilingual_legitimate_hard_negatives_remain_safe(engine, msg):
+def test_multilingual_legitimate_hard_negatives_remain_unaccused(engine, msg):
     result = engine.scan_message(msg)
-    assert result.verdict == "SAFE", f"possible false positive: {msg} -> {result.risk_score}"
+    assert result.verdict not in {"SCAM", "SUSPICIOUS"}, (
+        f"possible false positive: {msg} -> {result.verdict} {result.risk_score}"
+    )
 

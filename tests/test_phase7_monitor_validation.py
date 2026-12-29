@@ -19,7 +19,7 @@ def _create_db(path):
             training_rows INTEGER, metrics_json TEXT, created_at TEXT, notes TEXT
         )""")
         db.execute(
-            "INSERT INTO prediction_logs VALUES (1,'message','SAFE',0.1,0.8,'[]','v1','2026-12-23')"
+            "INSERT INTO prediction_logs VALUES (1,'message','SAFE_WITH_SUFFICIENT_EVIDENCE',0.1,0.8,'[]','v1','2026-12-23')"
         )
         db.execute(
             "INSERT INTO model_versions VALUES ('v1','message','1','lr','','',1,10,'{}','2026-12-23','')"
@@ -31,7 +31,7 @@ def test_monitor_uses_aggregate_counts_only(tmp_path):
     _create_db(db_path)
     aggregates = collect_aggregates(db_path)
     assert aggregates["prediction_count"] == 1
-    assert aggregates["verdict_counts"] == {"SAFE": 1}
+    assert aggregates["verdict_counts"] == {"SAFE_WITH_SUFFICIENT_EVIDENCE": 1}
     assert aggregates["model_version_count"] == 1
     assert "content" not in str(aggregates).lower()
 

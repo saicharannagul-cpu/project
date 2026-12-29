@@ -12,7 +12,7 @@ from config.settings import DATA, KB, SETTINGS
 from database.connection import get_session, init_db
 from database.models import (BrandDomain, Dataset, DatasetRecord, MalwareURL, PhishingURL,
                              ScamMessage, ScamPattern, ThreatIndicator, UpdateHistory,
-                             VerifiedDomain, ModelVersion, PredictionLog)
+                             VerifiedDomain, ModelVersion, PredictionLog, ALL_TABLES)
 from datasets.preprocessing import normalize_url, registered_domain
 
 
@@ -185,11 +185,15 @@ def bulk_replace(model, rows: list[dict[str, Any]], chunk: int = 2000) -> int:
                 "origin": "real", "label": "", "category": "", "record_type": "url",
                 "content": "", "normalized_content": "", "text": "", "normalized_text": ""}
     table = model.__tablename__
+    allowed = {known.__tablename__ for known in ALL_TABLES}
+    if table not in allowed:
+        raise ValueError(f"Refusing bulk upsert into unknown table {table!r}")
     con = sqlite3.connect(SETTINGS.resolved_db_path(), timeout=30)
     try:
-        cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
+        cols = [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
+        quoted = ",".join(f'"{c}"' for c in cols)
         placeholders = ",".join("?" for _ in cols)
-        sql = f"INSERT OR REPLACE INTO {table} ({','.join(cols)}) VALUES ({placeholders})"
+        sql = f'INSERT OR REPLACE INTO "{table}" ({quoted}) VALUES ({placeholders})'
         tuples = [tuple(row.get(c, defaults.get(c, "")) for c in cols) for row in rows]
         with con:
             for i in range(0, len(tuples), chunk):

@@ -54,15 +54,15 @@ def test_legitimate_otp_warning_is_not_promoted_by_high_risk_floor():
     result = _engine()._combine(_result([
         Signal("ml_message_high", "ml", "moderate", "Model warning", "test model", 0.6, 20),
     ], high_risk=True, guards=["never share your otp"]))
-    assert result.verdict == "SAFE"
+    assert result.verdict == "SAFE_WITH_SUFFICIENT_EVIDENCE"
     assert result.risk_score <= 29.9
 
 
-def test_safe_action_does_not_claim_no_indicators_when_weak_evidence_exists():
+def test_insufficient_evidence_action_states_inconclusive_without_claiming_safety():
     result = _engine()._combine(_result([
         Signal("weak_url_token", "url_structure", "weak",
                "Credential-like token in URL", "URL structure", 0.4, 5),
     ]))
-    assert result.verdict == "SAFE"
+    assert result.verdict == "INSUFFICIENT_EVIDENCE"
     assert "No scam indicators found" not in result.recommended_action
     assert "not proof" in result.recommended_action.lower()
