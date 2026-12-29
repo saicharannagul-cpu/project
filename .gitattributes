@@ -1,0 +1,11 @@
+# Sealed artifacts must be byte-identical on every platform: their SHA-256
+# hashes and Ed25519 signatures are computed over exact bytes. Git must never
+# convert line endings (or anything else) in these files — a CRLF checkout
+# would break knowledge_base/kb_manifest.json and config/thresholds.json
+# verification on Windows. LF is canonical; rebuilds reseal + re-sign on the
+# same checkout (see docs/KEY_CEREMONY.md).
+knowledge_base/*.json -text
+knowledge_base/KB_VERSION -text
+config/thresholds.json -text
+*.sig -text
+trusted_keys/* -text

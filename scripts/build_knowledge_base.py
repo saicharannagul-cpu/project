@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from config.settings import KB, DATA                                  # noqa: E402
 from datasets.downloaders import utcnow                              # noqa: E402
+from knowledge_base import build_manifest                            # noqa: E402
 from threat_intelligence.tranco import load_ranks                    # noqa: E402
 
 TODAY = date.today().isoformat()
@@ -414,6 +415,12 @@ def main() -> None:
     print(f"brand domains       : {len(brands)} (with Tranco support where available: {sum(1 for b in brands if b['tranco_rank'])})")
     print(f"synthetic train rows: {len(train_rows)}")
     print(f"holdout eval rows   : {len(holdout_rows)}")
+    # Reseal the manifest (hashes change on every rebuild: generated_at
+    # timestamps). The detached signature must then be refreshed with
+    # `python scripts/sign_release.py --kb-only` before release.
+    manifest = build_manifest(KB)
+    print(f"kb manifest         : resealed {len(manifest['files'])} files "
+          f"(kb_version {manifest['kb_version']}, unsigned until re-signed)")
 
 
 if __name__ == "__main__":

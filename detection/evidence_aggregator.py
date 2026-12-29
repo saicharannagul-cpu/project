@@ -19,13 +19,81 @@ A model/detector failure is never interpreted as low risk, and an absence of
 indicators is never presented as proof of safety.
 """
 from __future__ import annotations
+import json
+import warnings
 from dataclasses import dataclass, asdict
 from math import isfinite
+from pathlib import Path
 from typing import Any, Iterable
 
-SAFE_MAX = 29.9
-SCAM_MIN = 70.0
-THRESHOLD_VERSION = "thresholds-v1-29.9-70.0"
+# Compiled-in fallback. The signed file config/thresholds.json is the source
+# of truth at runtime; these defaults apply only when it is missing or its
+# signature does not verify (fail-safe: an attacker without the release key
+# cannot shift decision boundaries). tests/test_phase2_trust.py asserts the
+# fallback stays in sync with the committed signed file.
+_DEFAULT_SAFE_MAX = 29.9
+_DEFAULT_SCAM_MIN = 70.0
+_DEFAULT_THRESHOLD_VERSION = "thresholds-v1-29.9-70.0"
+THRESHOLDS_PATH = Path(__file__).resolve().parents[1] / "config" / "thresholds.json"
+
+
+@dataclass(frozen=True)
+class ThresholdSet:
+    version: str
+    safe_max: float
+    scam_min: float
+    source: str  # "signed-file" | "defaults"
+    verified: bool
+
+
+def load_thresholds(
+    path: Path | None = None, *, trusted_keys_dir: Path | None = None
+) -> ThresholdSet:
+    """Load the verdict threshold set, verifying its detached signature.
+
+    Returns the signed file's values only when the sidecar verifies against
+    the trusted keys; anything else (missing file, bad signature, schema
+    violation, version/value drift) falls back to the compiled defaults.
+    """
+    defaults = ThresholdSet(
+        _DEFAULT_THRESHOLD_VERSION, _DEFAULT_SAFE_MAX, _DEFAULT_SCAM_MIN,
+        "defaults", False,
+    )
+    target = Path(path) if path else THRESHOLDS_PATH
+    try:
+        raw = target.read_bytes()
+    except OSError:
+        return defaults
+    try:
+        record = json.loads(raw.decode("utf-8"))
+        version = str(record["threshold_version"])
+        safe_max = float(record["safe_max"])
+        scam_min = float(record["scam_min"])
+    except (ValueError, TypeError, KeyError, UnicodeDecodeError):
+        warnings.warn(f"{target.name}: invalid schema; using compiled thresholds")
+        return defaults
+    if not (isfinite(safe_max) and isfinite(scam_min) and 0.0 <= safe_max < scam_min <= 100.0):
+        warnings.warn(f"{target.name}: incoherent bounds; using compiled thresholds")
+        return defaults
+    if version != f"thresholds-v1-{safe_max}-{scam_min}":
+        warnings.warn(f"{target.name}: version/value drift; using compiled thresholds")
+        return defaults
+    from models.signing import verify_file
+
+    verdict = verify_file(target, trusted_keys_dir=trusted_keys_dir)
+    if not verdict.valid:
+        warnings.warn(
+            f"{target.name}: signature {verdict.status} ({verdict.detail}); "
+            "using compiled thresholds"
+        )
+        return defaults
+    return ThresholdSet(version, safe_max, scam_min, "signed-file", True)
+
+
+_LOADED = load_thresholds()
+SAFE_MAX = _LOADED.safe_max
+SCAM_MIN = _LOADED.scam_min
+THRESHOLD_VERSION = _LOADED.version
 
 VALID_VERDICTS = (
     "SCAM",

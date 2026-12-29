@@ -43,9 +43,27 @@ def available_models() -> list[str]:
     return sorted(p.stem for p in MODELS.glob("*.joblib"))
 
 
-def load_model(name: str) -> Any | None:
+def load_model(name: str, *, require_signature: bool | None = None,
+               trusted_keys_dir: Path | None = None) -> Any | None:
+    """Load a model artifact, enforcing its ``.joblib.sig`` sidecar.
+
+    A present-but-bad signature always refuses (returns None). A missing
+    sidecar refuses only in strict mode (``require_signature=True`` or
+    ``DK_REQUIRE_SIGNATURES=1``); the default warns and loads so Phase 2
+    signatures stay additive. ``trusted_keys_dir`` overrides the repository
+    trusted keys (tests, custom deployments).
+    """
+    from models.signing import SignatureError, require_valid_signature
+
     path = _model_file(name, ".joblib")
     if not path.exists():
+        return None
+    try:
+        require_valid_signature(
+            path, trusted_keys_dir=trusted_keys_dir,
+            require_signature=bool(require_signature))
+    except SignatureError as exc:
+        log.warning("model %s refused: %s", name, exc)
         return None
     try:
         metadata = load_metadata(name)

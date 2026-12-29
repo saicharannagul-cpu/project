@@ -15,6 +15,8 @@ class Signal:
     source: str
     confidence: float = 0.5
     weight: float = 0.0
+    # Phase 2: per-signal observation timestamp (UTC ISO-8601).
+    timestamp: str = field(default_factory=utcnow)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -52,6 +54,11 @@ class RiskResult:
     timestamp: str = field(default_factory=utcnow)
     model_outputs: dict[str, Any] = field(default_factory=dict)
     evidence_aggregation: dict[str, Any] = field(default_factory=dict)
+    # Phase 2: per-model evidence ledger ({name, version, score, calibrated,
+    # applicability, latency_ms}), KB release and threat-snapshot versions.
+    model_details: list[dict[str, Any]] = field(default_factory=list)
+    kb_version: str = "unknown"
+    threat_snapshot_version: str = "unknown"
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

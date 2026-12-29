@@ -14,3 +14,4 @@ data/external/*
 models/saved/*.joblib
 reports/*.png
 !**/.gitkeep
+data/processed/migration_backups/

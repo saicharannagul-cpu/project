@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.2.0 — Phase 2: trust, integrity & privacy foundations (2026-12-29)
+
+Phase 2 exit gate: artifacts and knowledge are tamper-evident, PII handling
+is hardened (en/hi/mr), and the database is migratable. Signatures are
+additive (non-strict default); migrations are reversible to the Phase 1
+baseline.
+
+### Signing and release integrity (tasks 2.1–2.3)
+
+- New `models/signing.py`: stdlib-only RFC 8032 Ed25519 (sign + verify),
+  validated against a 1024-vector KAT corpus cross-checked with an audited
+  library; standard raw key/signature formats interoperate with `cryptography`.
+- Detached `.sig` sidecars for `models/saved/*.joblib`,
+  `knowledge_base/kb_manifest.json` and `config/thresholds.json`; public keys
+  in `trusted_keys/` (bootstrap key `dk-release-01`, seed destroyed after
+  sealing — see `docs/KEY_CEREMONY.md`).
+- `load_model(..., require_signature=...)` (+ `DK_REQUIRE_SIGNATURES=1`):
+  bad signatures always refuse; missing sidecars refuse only in strict mode.
+- Release manifests are schema v2 (`signer_id` + embedded `signatures`);
+  rollback verifies every signature **before** snapshotting or staging.
+  Schema v1 archives still restore in non-strict mode.
+- New `scripts/sign_release.py` / `scripts/verify_release.py` (also as `main.py`
+  `sign-release` / `verify-release`); CI gates the committed signatures
+  strictly, and the train workflow signs fresh artifacts when `DK_SIGNING_KEY`
+  is configured. `.gitattributes` pins sealed artifacts byte-identical
+  (`-text`) so Windows CRLF checkouts cannot break verification.
+
+### Versioned knowledge and outputs (tasks 2.4–2.5)
+
+- `knowledge_base/KB_VERSION` (`1.0.0`) + hashed `kb_manifest.json`; rebuilds
+  reseal via `scripts/build_knowledge_base.py`, releases re-sign.
+- Thresholds live in signed `config/thresholds.json`; the aggregator uses the
+  file only when its signature verifies, else compiled fail-safe defaults.
+- `RiskResult` gains per-model `model_details` (name, version, score,
+  calibrated, applicability, latency_ms), `kb_version` and
+  `threat_snapshot_version`; every `Signal` carries an observation timestamp.
+- `status` reports engine/KB/threshold/snapshot versions and per-model
+  signature state.
+
+### Privacy (tasks 2.6, 2.9)
+
+- Redaction extended to phones, UPI, amounts, OTP/PIN/CVV, Aadhaar and PAN in
+  English, Hindi, Marathi and code-mixed text; applied to batch previews and
+  to indicator JSON before it reaches `prediction_logs`.
+- `prune_prediction_logs.py` gains `--delete-id` (targeted erasure) and
+  `--vacuum`; new `docs/PRIVACY.md` with the 90-day retention policy,
+  cron/Task Scheduler schedules, erasure procedure and encrypted-volume
+  guidance.
+
+### Database (tasks 2.7–2.8)
+
+- Alembic chain (`alembic.ini`, `0001` baseline == Phase 1 schema, `0002`
+  adds `prediction_logs.kb_version` + `threat_snapshot_version`); every
+  online migration takes a verified backup first and aborts when it fails.
+  New dev dependency: `alembic 1.20.1` (+`Mako`).
+- Database files, sidecars, backups and manifests are restricted to 0600 on
+  POSIX; backups write a `.manifest.json` (SHA-256) that restores verify.
+
+### Deliberate policy note
+
+- A **present-but-bad** signature refuses in *every* mode (including
+  default); only a *missing* sidecar warns-and-continues by default. This is
+  stricter than "default warns" for tampered artifacts, and intentional.
+
 ## 0.1.0 — Phase 1: safety foundations (2026-12-29)
 
 Phase 1 exit gate: deterministic rules-only behaviour, honest verdicts, bounded

@@ -2,13 +2,49 @@
 from __future__ import annotations
 import csv
 import json
+import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
 from sqlalchemy import select, func, insert
 
-from config.settings import DATA, KB, SETTINGS
+from config.settings import DATA, DATA_REPORTS, KB, SETTINGS
+from knowledge_base import get_kb_version, verify_kb
+
+log = logging.getLogger("database.repository")
+
+# The KB check hashes ~1 MB and verifies one Ed25519 signature; cache per
+# process keyed by manifest mtime so repeated ThreatIndex.load() calls in
+# scans, batches and tests stay cheap. Release-time verification
+# (scripts/verify_release.py) is the authoritative gate; this is
+# defense-in-depth that also surfaces the KB version for outputs.
+_KB_CHECK_CACHE: dict[str, Any] = {}
+
+
+def _checked_kb() -> Any:
+    from knowledge_base import kb_dir
+
+    manifest = kb_dir() / "kb_manifest.json"
+    try:
+        stamp = manifest.stat().st_mtime_ns
+    except OSError:
+        stamp = -1
+    key = str(manifest)
+    cached = _KB_CHECK_CACHE.get(key)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    verdict = verify_kb()
+    _KB_CHECK_CACHE[key] = (stamp, verdict)
+    if not verdict.valid:
+        message = f"knowledge base integrity {verdict.status}: {verdict.detail}"
+        if os.environ.get("DK_REQUIRE_SIGNATURES") == "1":
+            from models.signing import SignatureError
+
+            raise SignatureError(message)
+        log.warning("%s (proceeding in non-strict mode)", message)
+    return verdict
 from database.connection import get_session, init_db
 from database.models import (BrandDomain, Dataset, DatasetRecord, MalwareURL, PhishingURL,
                              ScamMessage, ScamPattern, ThreatIndicator, UpdateHistory,
@@ -145,11 +181,18 @@ class Repository:
                                 record_count=count, sha256=sha, error=error[:500]))
 
     def log_prediction(self, input_type: str, verdict: str, score: float,
-                       confidence: float, indicators: list[dict[str, Any]], model_version: str) -> None:
+                       confidence: float, indicators: list[dict[str, Any]], model_version: str,
+                       *, kb_version: str = "", threat_snapshot_version: str = "") -> None:
+        # Indicator descriptions may echo user content (URLs, sender ids, UPI
+        # params); redact before persisting (Phase 2, P-01).
+        from datasets.redaction import redact_text
+
+        redacted = redact_text(json.dumps(indicators, ensure_ascii=False))[:8000]
         with get_session() as s:
             s.add(PredictionLog(input_type=input_type, verdict=verdict, risk_score=score,
-                                confidence=confidence, indicators_json=json.dumps(indicators, ensure_ascii=False)[:8000],
-                                model_version=model_version))
+                                confidence=confidence, indicators_json=redacted,
+                                model_version=model_version, kb_version=kb_version,
+                                threat_snapshot_version=threat_snapshot_version))
 
     def counts(self) -> dict[str, int]:
         out = {}
@@ -215,10 +258,21 @@ class ThreatIndex:
     tranco_ranks: dict[str, int] = field(default_factory=dict)
     official_domains: list[dict[str, Any]] = field(default_factory=list)
     verified_domains: set[str] = field(default_factory=set)
+    # Phase 2 provenance: KB release label + threat-snapshot version, surfaced
+    # on every RiskResult (GAP-025 / I-02).
+    kb_version: str = "unknown"
+    kb_status: str = "unknown"
+    snapshot_version: str = "unknown"
 
     @classmethod
     def load(cls, db_available: bool = True) -> "ThreatIndex":
         idx = cls()
+        try:
+            kb = _checked_kb()
+            idx.kb_version, idx.kb_status = kb.kb_version, kb.status
+        except Exception:  # noqa: BLE001 - strict refusal propagates below
+            raise
+        idx.snapshot_version = cls._snapshot_version()
         kb_path = KB / "brand_domains.json"
         if kb_path.exists():
             idx.official_domains = json.loads(kb_path.read_text(encoding="utf-8"))["records"]
@@ -268,6 +322,16 @@ class ThreatIndex:
             except Exception:                                    # noqa: BLE001 - DB is optional offline
                 pass
         return idx
+
+    @staticmethod
+    def _snapshot_version() -> str:
+        """Threat-snapshot version stamped by scripts/update_intelligence.py."""
+        try:
+            report = json.loads((DATA_REPORTS / "last_update.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return "unknown"
+        version = report.get("version")
+        return str(version) if version else "unknown"
 
     def lookup(self, url: str) -> dict[str, dict[str, Any]]:
         key = normalize_url(url)

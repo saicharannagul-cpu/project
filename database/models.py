@@ -144,6 +144,9 @@ class PredictionLog(Base):
     indicators_json: Mapped[str] = mapped_column(Text, default="[]")
     model_version: Mapped[str] = mapped_column(String(80), default="")
     created_at: Mapped[datetime] = mapped_column(default=_now)
+    # Phase 2: provenance columns (alembic 0002 on legacy databases).
+    kb_version: Mapped[str] = mapped_column(String(40), default="")
+    threat_snapshot_version: Mapped[str] = mapped_column(String(80), default="")
     # No raw user text is stored: privacy by design.
 
 

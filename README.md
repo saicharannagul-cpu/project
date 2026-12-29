@@ -146,7 +146,7 @@ If money has been lost to cyber fraud, contact your bank immediately and call **
 
 ## Prediction-log retention
 
-Prediction logs contain verdicts, scores, evidence summaries and model versions, not raw submitted messages or URLs. They are stored locally in SQLite. Retention is operator-controlled; no rows are deleted automatically.
+Prediction logs contain verdicts, scores, redacted evidence summaries and model/KB/snapshot versions, not raw submitted messages or URLs. They are stored locally in SQLite. Retention is operator-controlled; no rows are deleted automatically. Full policy: docs/PRIVACY.md.
 
 Preview records older than 90 days:
 
@@ -160,7 +160,13 @@ Delete only after reviewing the preview and backing up the database:
 python scripts/prune_prediction_logs.py --older-than-days 90 --apply
 ```
 
-Choose a retention period that meets applicable legal, operational and incident-response requirements.
+Choose a retention period that meets applicable legal, operational and incident-response requirements. Targeted erasure: `python scripts/prune_prediction_logs.py --delete-id <id> --vacuum`.
+
+## Release integrity and database migrations
+
+Release artifacts carry detached Ed25519 signatures (`.sig` sidecars, public keys in `trusted_keys/`). Verify a checkout or release with `python scripts/verify_release.py --strict`; strict runtime refusal is available via `DK_REQUIRE_SIGNATURES=1`. Key management is governed by docs/KEY_CEREMONY.md.
+
+The database migrates with alembic (`alembic upgrade head` from the repo root, `DK_ALEMBIC_URL` to target another file). Every migration backs the database up first; legacy pre-alembic databases are marked with `alembic stamp 0001` before upgrading.
 
 ## Security and responsible use
 

@@ -78,6 +78,11 @@ jobs:
         run: python -m pip_audit --require-hashes --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r requirements.txt -r requirements-dev.txt
       - name: Verify lockfile platform coverage
         run: python scripts/check_lock_platform_coverage.py
+      # Phase 2: the committed KB manifest and threshold set must carry valid
+      # detached signatures (models/ has no artifacts in clean clones, so the
+      # model leg reports "nothing to verify" instead of failing).
+      - name: Verify release signatures
+        run: python scripts/verify_release.py --strict
 
   secrets:
     name: Secret leak scan
@@ -105,5 +110,7 @@ jobs:
           test ! -f .github/workflows/python-tests.yml
           grep -q "pip_audit" .github/workflows/tests.yml
           grep -q "gitleaks" .github/workflows/tests.yml
+          grep -q "verify_release" .github/workflows/tests.yml
+          grep -q "sign_release" .github/workflows/train-models.yml
           grep -q "category" .github/workflows/train-models.yml
           echo "workflow self-check passed"
