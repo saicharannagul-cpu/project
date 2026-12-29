@@ -76,6 +76,8 @@ jobs:
       # dep of streamlit/matplotlib). Re-check on every dependency bump.
       - name: Audit dependencies for known vulnerabilities
         run: python -m pip_audit --require-hashes --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r requirements.txt -r requirements-dev.txt
+      - name: Verify lockfile platform coverage
+        run: python scripts/check_lock_platform_coverage.py
 
   secrets:
     name: Secret leak scan
@@ -87,6 +89,8 @@ jobs:
           fetch-depth: 0
       - name: Scan history for leaked secrets
         uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   workflows:
     name: Workflow self-check

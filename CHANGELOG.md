@@ -34,6 +34,11 @@ retraining, no data acquisition, no production hardening (those are Phases 3+).
   benchmark workflows use the hashed lockfiles.
 - `scripts/train_models.py` gains `--fail-on-gaps` (exit 3 unless every task
   promotes a model) and the training workflow exposes the `category` task.
+- CI fixes: the secret-scan job passes `GITHUB_TOKEN` (now required by the
+  gitleaks action), and the dev lock pins win32-only `colorama` (needed by
+  pytest) so hashed Windows installs resolve. New maintainer check
+  `scripts/check_lock_platform_coverage.py` (also run in CI) guards the
+  Linux-freeze blind spot for platform-conditional pins.
 - `pip-audit` is clean on the locked set: streamlit 1.69.0, requests 2.33.0,
   pillow 13.0.0 and pytest 9.0.3 replace pins with known CVEs. One finding
   (GHSA-rr9w-vmjp-9cg9, pillow ImageMath SIGFPE, no fixed release, not
