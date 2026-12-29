@@ -24,7 +24,8 @@ baseline.
 - New `scripts/sign_release.py` / `scripts/verify_release.py` (also as `main.py`
   `sign-release` / `verify-release`); CI gates the committed signatures
   strictly, and the train workflow signs fresh artifacts when `DK_SIGNING_KEY`
-  is configured.
+  is configured. `.gitattributes` pins sealed artifacts byte-identical
+  (`-text`) so Windows CRLF checkouts cannot break verification.
 
 ### Versioned knowledge and outputs (tasks 2.4–2.5)
 

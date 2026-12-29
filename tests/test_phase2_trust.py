@@ -211,6 +211,29 @@ def test_threat_index_strict_refuses_tampered_kb(kb_copy, monkeypatch):
         repo._KB_CHECK_CACHE.clear()
 
 
+# -- sealed byte-identity ------------------------------------------------------
+
+
+def test_sealed_artifacts_have_canonical_line_endings():
+    """Sealed files must contain no CR bytes (see .gitattributes).
+
+    Hashes and signatures cover exact bytes; a CRLF checkout (Windows default
+    without .gitattributes) would break KB/threshold verification. This test
+    fails loudly on any platform if that regresses.
+    """
+    from knowledge_base import KB_FILES
+
+    sealed = [ROOT / "knowledge_base" / name
+              for name in (*KB_FILES, "KB_VERSION", "kb_manifest.json",
+                            "kb_manifest.json.sig")]
+    sealed += [ROOT / "config" / "thresholds.json",
+               ROOT / "config" / "thresholds.json.sig"]
+    sealed += sorted((ROOT / "trusted_keys").glob("*.pub"))
+    assert sealed
+    for path in sealed:
+        assert b"\r" not in path.read_bytes(), path
+
+
 # -- thresholds --------------------------------------------------------------
 
 
