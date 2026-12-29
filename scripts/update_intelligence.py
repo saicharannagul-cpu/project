@@ -65,16 +65,16 @@ def ensure_raw_working_copies() -> None:
     compact while keeping every pipeline fully reproducible offline.
     """
     import zipfile
+    from datasets.zip_safety import ZipSafetyError, read_first_matching_member
     for zname, out in (("phiusiil.zip", "PhiUSIIL_Phishing_URL_Dataset.csv"),
                        ("tranco_top1m.csv.zip", "top-1m.csv")):
         zp, dest = DATA / "raw" / zname, DATA / "raw" / out
         if zp.exists() and not dest.exists():
             try:
-                with zipfile.ZipFile(zp) as z:
-                    member = next(n for n in z.namelist() if n.endswith(".csv"))
-                    dest.write_bytes(z.read(member))
+                _, content = read_first_matching_member(zp, ".csv")
+                dest.write_bytes(content)
                 log.info("restored working copy %s from %s", out, zname)
-            except (OSError, zipfile.BadZipFile, StopIteration) as exc:
+            except (OSError, zipfile.BadZipFile, LookupError, ZipSafetyError) as exc:
                 log.warning("could not restore %s: %s", out, exc)
 
 
@@ -139,14 +139,77 @@ def _read_optional_feed_csv(path: Path, **kwargs) -> pd.DataFrame:
         return pd.DataFrame()
 
 
+_STAGING_TABLE_ALLOWLIST = frozenset({
+    "datasets", "phishing_urls", "threat_indicators", "malware_urls",
+    "verified_domains", "brand_domains", "scam_patterns", "scam_messages",
+    "dataset_records", "model_versions", "update_history",
+})
+
+
 def insert_rows(con: sqlite3.Connection, table: str, rows: list[dict]) -> int:
     if not rows:
         return 0
-    cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
-    sql = f"INSERT OR REPLACE INTO {table} ({','.join(cols)}) VALUES ({','.join('?' for _ in cols)})"
+    if table not in _STAGING_TABLE_ALLOWLIST:
+        raise ValueError(f"Refusing staging insert into unknown table {table!r}")
+    cols = [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
+    quoted = ",".join(f'"{c}"' for c in cols)
+    sql = f'INSERT OR REPLACE INTO "{table}" ({quoted}) VALUES ({",".join("?" for _ in cols)})'
     tuples = [tuple(r.get(c, _DEFAULTS.get(c, "")) for c in cols) for r in rows]
     con.executemany(sql, tuples)
     return len(rows)
+
+
+def _preserve_operator_tables(live: Path, staging: Path) -> dict[str, int]:
+    """Copy operator-owned rows (update history, prediction logs) into staging.
+
+    Threat data is rebuilt from feeds, but operator history must survive the
+    atomic swap. Original row ids are preserved so the sequence continues.
+    """
+    preserved: dict[str, int] = {}
+    if not live.exists():
+        return preserved
+    src = sqlite3.connect(live)
+    dst = sqlite3.connect(staging)
+    try:
+        for table in ("update_history", "prediction_logs"):
+            try:
+                src_cols = [r[1] for r in src.execute(f'PRAGMA table_info("{table}")')]
+                dst_cols = {r[1] for r in dst.execute(f'PRAGMA table_info("{table}")')}
+            except Exception:  # noqa: BLE001 - a missing table means nothing to preserve
+                continue
+            shared = [c for c in src_cols if c in dst_cols]
+            if not shared:
+                continue
+            select_cols = ",".join(f'"{c}"' for c in shared)
+            rows = src.execute(f'SELECT {select_cols} FROM "{table}"').fetchall()
+            if rows:
+                placeholders = ",".join("?" for _ in shared)
+                dst.executemany(
+                    f'INSERT OR IGNORE INTO "{table}" ({select_cols}) '
+                    f"VALUES ({placeholders})",
+                    rows,
+                )
+            preserved[table] = len(rows)
+        dst.commit()
+    finally:
+        src.close()
+        dst.close()
+    return preserved
+
+
+def _append_update_history(staging: Path, version: str, record_count: int) -> None:
+    """Append (never replace) the new update row so history accumulates."""
+    con = sqlite3.connect(staging)
+    try:
+        con.execute(
+            'INSERT INTO "update_history" ("source", "status", "version", '
+            '"record_count", "sha256", "error", "created_at") '
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("all", "success", version, record_count, "", "", NOW),
+        )
+        con.commit()
+    finally:
+        con.close()
 
 
 def _current_version() -> str:
@@ -327,21 +390,24 @@ def build_staging(version: str) -> dict[str, int]:
                            "metrics_json": json.dumps(meta.get("selected_metrics", {}), default=str)[:8000],
                            "created_at": NOW})
         counts["model_versions"] = insert_rows(con, "model_versions", mv)
-        counts["update_history"] = insert_rows(con, "update_history", [
-            {"id": 1, "source": "all", "status": "success", "version": version,
-             "record_count": counts["threat_indicators"],
-             "sha256": "", "error": "", "created_at": NOW}])
+        # update_history is appended in apply_update AFTER operator rows are
+        # preserved, so history accumulates across updates instead of being
+        # replaced by a single id=1 row.
+        counts["update_history"] = 0
         con.commit()
     finally:
         con.close()
     return counts
 
 
-def apply_update(version: str, dry_run: bool = False) -> dict:
+def apply_update(version: str, dry_run: bool = False, min_rows: int = 1000,
+                 hard_min_rows: int = 100) -> dict:
     started, t0 = utcnow(), time.perf_counter()
     ok, errors, info = validate_update_sources()
     result: dict = {"version": version, "started_at": started, "validation_ok": ok,
-                    "validation_errors": errors, "source_info": info, "status": "pending"}
+                    "validation_errors": errors, "warnings": [], "source_info": info,
+                    "status": "pending", "min_rows": min_rows,
+                    "hard_min_rows": hard_min_rows}
     if not ok:
         result.update({"status": "rejected_invalid_sources", "completed_at": utcnow()})
         Repository().log_update("all", "rejected_invalid_sources", 0, error="; ".join(errors)[:400])
@@ -360,13 +426,29 @@ def apply_update(version: str, dry_run: bool = False) -> dict:
     try:
         counts = build_staging(version)
         # Integrity check on the staged database BEFORE it can replace the live one.
+        # Tiered gates: below the hard floor the update is corrupt and rejected;
+        # below the soft minimum it is accepted with a recorded warning so a
+        # legitimately small feed snapshot cannot brick intelligence refreshes.
         check = sqlite3.connect(STAGING)
-        for table, minimum in (("phishing_urls", 1000), ("threat_indicators", 1000),
+        for table, minimum in (("phishing_urls", min_rows), ("threat_indicators", min_rows),
                                ("scam_patterns", 10), ("brand_domains", 10)):
-            n = check.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            n = check.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+            floor = hard_min_rows if table in ("phishing_urls", "threat_indicators") else minimum
+            if n < floor:
+                raise ValueError(f"staged {table} has only {n} rows (hard floor {floor})")
             if n < minimum:
-                raise ValueError(f"staged {table} has only {n} rows")
+                result["warnings"].append(
+                    f"staged {table} has only {n} rows (below soft minimum {minimum}); "
+                    "accepted as a small-but-valid snapshot")
         check.close()
+        try:
+            preserved = _preserve_operator_tables(DB, STAGING)
+        except Exception as exc:  # noqa: BLE001 - never fail an update on history copy
+            preserved = {}
+            result["warnings"].append(f"operator-table preservation skipped: {type(exc).__name__}")
+        _append_update_history(STAGING, version, counts.get("threat_indicators", 0))
+        counts["update_history"] = preserved.get("update_history", 0) + 1
+        result["preserved_operator_rows"] = preserved
         ENGINE.dispose()
         for suffix in ("-wal", "-shm"):
             Path(str(DB) + suffix).unlink(missing_ok=True)
@@ -392,11 +474,18 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", default=datetime.now(timezone.utc).strftime("%Y%m%d.1"))
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--min-rows", type=int, default=1000,
+                    help="soft minimum threat rows; smaller snapshots are accepted with a warning")
+    ap.add_argument("--hard-min-rows", type=int, default=100,
+                    help="hard floor; smaller snapshots are rejected as corrupt")
     args = ap.parse_args()
-    r = apply_update(args.version, args.dry_run)
+    r = apply_update(args.version, args.dry_run, min_rows=args.min_rows,
+                     hard_min_rows=args.hard_min_rows)
     print(f"update status: {r['status']}")
     if r["validation_errors"]:
         print("validation errors:", *r["validation_errors"], sep="\n  - ")
+    if r.get("warnings"):
+        print("warnings:", *r["warnings"], sep="\n  - ")
     if r.get("error"):
         print("error:", r["error"])
     if r.get("counts"):

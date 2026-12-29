@@ -49,7 +49,7 @@ def _structural_signals(f: dict[str, float]) -> list[Signal]:
 def analyse_upi_uri(uri: str) -> DetectionResult:
     """UPI deep links are payment *intents*, not URLs. Analyse without visiting."""
     signals: list[Signal] = []
-    details: dict[str, Any] = {"kind": "upi_intent"}
+    details: dict[str, Any] = {"kind": "upi_intent", "valid": True}
     try:
         p = urlsplit(uri)
         q = parse_qs(p.query)

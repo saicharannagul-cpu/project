@@ -11,9 +11,11 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from datasets.preprocessing import ZERO_WIDTH_CHARS
+
 MAX_RULE_TEXT_CHARS = 50_000
 URL_RE = re.compile(r"""(?i)(?:https?://|upi://|www\.)[^\s<>"']+|(?:[a-z0-9-]+\.)+[a-z]{2,63}(?:/[^\s<>"']*)?""")
-ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\ufeff"), None)
+ZERO_WIDTH = dict.fromkeys(map(ord, ZERO_WIDTH_CHARS), None)
 SUSPICIOUS_TLDS = {"xyz", "top", "click", "icu", "live", "work", "support", "site", "online", "shop", "info", "buzz", "rest", "country", "gq", "tk", "ml", "cf"}
 SENSITIVE_URL_WORDS = re.compile(r"login|log-in|verify|verification|pay(?:ment)?|kyc|account|update|secure|refund", re.I)
 

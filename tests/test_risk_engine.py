@@ -19,13 +19,48 @@ def engine():
     return RiskEngine(log_predictions=False)
 
 
-def test_all_three_verdicts_are_reachable(engine):
+def _populated_db_available() -> bool:
+    """True only when the local intelligence DB exists with populated tables.
+
+    A size check alone is not enough: an interrupted build (or another test
+    creating the file) can leave a non-empty database without tables.
+    """
+    import sqlite3
+
+    db_path = SETTINGS.resolved_db_path()
+    if not db_path.exists() or db_path.stat().st_size == 0:
+        return False
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=3)
+        try:
+            tables = {row[0] for row in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+        finally:
+            con.close()
+    except Exception:
+        return False
+    return {"datasets", "threat_indicators", "scam_patterns"} <= tables
+
+
+def test_all_seven_verdicts_are_reachable(engine, monkeypatch):
+    def _boom(*args, **kwargs):
+        raise RuntimeError("simulated detector crash")
+
+    monkeypatch.setattr(engine.message_detector, "analyse", _boom)
+    analysis_failed = engine.scan_message("hello world").verdict
+    monkeypatch.undo()
     verdicts = {
-        engine.scan_message("Your OTP is 482913. Never share this code.").verdict,
-        engine.scan_url("https://sb1.example/verify").verdict,
         engine.scan_message("This is CBI. A case is registered against you. Stay on the video call, do not tell anyone, and transfer the security deposit.").verdict,
+        engine.scan_url("https://sb1.example/verify").verdict,
+        engine.scan_url("https://www.sbi.co.in/").verdict,
+        engine.scan_message("Hello, how are you?").verdict,
+        engine.scan_url("https://unlisted-domain-check-92831.com/login").verdict,
+        engine.scan_message("").verdict,
+        analysis_failed,
     }
-    assert verdicts == {"SAFE", "SUSPICIOUS", "SCAM"}
+    assert verdicts == {"SCAM", "SUSPICIOUS", "SAFE_WITH_SUFFICIENT_EVIDENCE",
+                        "UNVERIFIED", "INSUFFICIENT_EVIDENCE", "INVALID_INPUT",
+                        "ANALYSIS_FAILED"}
 
 
 def test_result_contains_all_required_fields(engine):
@@ -70,8 +105,7 @@ def test_knowledge_base_schema_and_synthetic_marking():
 
 
 def test_database_has_expected_tables_and_provenance():
-    db_path = SETTINGS.resolved_db_path()
-    if not db_path.exists() or db_path.stat().st_size == 0:
+    if not _populated_db_available():
         pytest.skip("populated local intelligence database is not present")
     counts = Repository().counts()
     for t in ("datasets", "dataset_records", "threat_indicators", "verified_domains",
@@ -111,8 +145,7 @@ def test_download_retry_limit_and_failure(monkeypatch, tmp_path):
 
 
 def test_corrupted_database_update_is_rejected_and_previous_db_kept(monkeypatch, tmp_path):
-    db_path = SETTINGS.resolved_db_path()
-    if not db_path.exists() or db_path.stat().st_size == 0:
+    if not _populated_db_available():
         pytest.skip("populated local intelligence database is not present")
     import scripts.update_intelligence as ui
     before = Repository().counts()["threat_indicators"]

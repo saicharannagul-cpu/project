@@ -14,10 +14,10 @@ def test_message_url_extraction_handles_markdown_and_trailing_punctuation():
     assert uppercase == ["HTTPS://EXAMPLE.COM/login"]
 
 
-def test_unknown_domain_is_unverified_not_safe():
+def test_unknown_domain_is_insufficient_evidence_not_safe():
     engine = RiskEngine(log_predictions=False)
     result = engine.scan_url("https://unlisted-domain-check-92831.com/login")
-    assert result.verdict == "UNVERIFIED"
+    assert result.verdict == "INSUFFICIENT_EVIDENCE"
     assert not any(
         item["id"] == "domain_lure_vocabulary"
         for item in result.matched_indicators
@@ -31,10 +31,10 @@ def test_fake_government_domain_is_high_risk():
     assert any(item["id"] == "fake_government_domain" for item in result.matched_indicators)
 
 
-def test_parser_failure_returns_unverified_instead_of_crashing():
+def test_parser_failure_returns_analysis_failed_instead_of_crashing():
     engine = RiskEngine(log_predictions=False)
     result = engine.scan_url("http://[")
-    assert result.verdict == "UNVERIFIED"
+    assert result.verdict == "ANALYSIS_FAILED"
     assert any(item["id"] == "ERROR_HANDLED" for item in result.matched_indicators)
 
 

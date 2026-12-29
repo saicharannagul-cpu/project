@@ -32,19 +32,60 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
 def cmd_batch(args: argparse.Namespace) -> int:
     import csv
+    from datasets.redaction import redact_text
     p = Path(args.input)
     if not p.exists():
         print(json.dumps({"error": f"input file not found: {p}"}), file=sys.stderr)
         return 2
+    if p.stat().st_size > args.max_bytes:
+        print(json.dumps({"error": f"input file exceeds --max-bytes cap ({args.max_bytes} bytes)"}),
+              file=sys.stderr)
+        return 2
     e = _engine(log_predictions=False)
-    out = []
-    with p.open(encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f):
-            value = row.get(args.column, "")
+
+    def _preview(value: str) -> str:
+        snippet = (value or "")[:120]
+        return redact_text(snippet) if args.redact else snippet
+
+    def _record(value: str) -> dict:
+        try:
             r = e.scan(value, args.type)
-            out.append({"input": value[:120], "verdict": r.verdict, "score": r.risk_score,
-                        "confidence": r.confidence, "indicators": [i["id"] for i in r.matched_indicators]})
-    print(json.dumps(out, ensure_ascii=False, indent=2))
+            return {"input": _preview(value), "verdict": r.verdict, "score": r.risk_score,
+                    "confidence": r.confidence,
+                    "indicators": [i["id"] for i in r.matched_indicators]}
+        except Exception as exc:  # noqa: BLE001 - one bad row must not abort the batch
+            return {"input": _preview(value), "error": type(exc).__name__}
+
+    scanned, row_errors, truncated = 0, 0, 0
+    stream = open(args.output_jsonl, "w", encoding="utf-8") if args.output_jsonl else None
+    out: list[dict] | None = [] if stream is None else None
+    try:
+        with p.open(encoding="utf-8", newline="") as f:
+            for row in csv.DictReader(f):
+                if scanned >= args.max_rows:
+                    truncated += 1
+                    continue
+                record = _record(row.get(args.column, ""))
+                scanned += 1
+                if "error" in record:
+                    row_errors += 1
+                if stream is not None:
+                    stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+                else:
+                    assert out is not None
+                    out.append(record)
+    finally:
+        if stream is not None:
+            stream.close()
+    summary = {"scanned": scanned, "row_errors": row_errors,
+               "rows_skipped_over_max_rows": truncated,
+               "max_rows": args.max_rows, "redacted": bool(args.redact)}
+    if stream is not None:
+        summary["output_jsonl"] = args.output_jsonl
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    else:
+        print(json.dumps({"results": out, "summary": summary},
+                         ensure_ascii=False, indent=2))
     return 0
 
 
@@ -75,8 +116,21 @@ def cmd_status(args: argparse.Namespace) -> int:
             "runtime_ready": bool(artifact_loaded and schema_ok),
             "version": metadata.get("version", "none"),
         }
+    version_file = ROOT / "VERSION"
+    engine_version = version_file.read_text(encoding="utf-8").strip() if version_file.is_file() else "unknown"
+    strict_ready = all(m["runtime_ready"] for m in runtime_models.values())
+    try:
+        db_counts = Repository().counts()
+    except Exception as exc:  # noqa: BLE001 - status must report, not crash
+        db_counts, db_error = {}, type(exc).__name__
+    else:
+        db_error = ""
     info = {
-        "database_tables": Repository().counts(),
+        "engine_version": engine_version,
+        "expected_models": list(model_names),
+        "strict_ready": strict_ready,
+        "database_tables": db_counts,
+        "database_error": db_error,
         "models": {m: (MODELS / f"{m}.metadata.json").exists() for m in available_models()},
         "model_runtime": runtime_models,
         "offline_index": {
@@ -89,6 +143,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         "network_required_for_scanning": False,
     }
     print(json.dumps(info, ensure_ascii=False, indent=2))
+    if getattr(args, "strict", False) and not strict_ready:
+        print("status --strict: one or more expected models is not runtime-ready",
+              file=sys.stderr)
+        return 3
     return 0
 
 
@@ -126,9 +184,19 @@ def main() -> int:
     b.add_argument("--input", required=True)
     b.add_argument("--column", default="text")
     b.add_argument("--type", default="message", choices=["auto", "url", "message", "qr"])
-    b.set_defaults(func=cmd_batch)
+    b.add_argument("--max-rows", type=int, default=10_000,
+                   help="scan at most this many rows (default 10000)")
+    b.add_argument("--max-bytes", type=int, default=50_000_000,
+                   help="reject input files larger than this many bytes (default 50000000)")
+    b.add_argument("--output-jsonl", default=None,
+                   help="stream one JSON result per line to this file instead of stdout")
+    b.add_argument("--no-redact", dest="redact", action="store_false",
+                   help="disable PII redaction of input previews (redaction is on by default)")
+    b.set_defaults(func=cmd_batch, redact=True)
 
     st = sub.add_parser("status", help="show offline database and model status")
+    st.add_argument("--strict", action="store_true",
+                    help="exit 3 unless every expected model is runtime-ready")
     st.set_defaults(func=cmd_status)
 
     for name, script in [("collect", "collect_data"), ("clean", "clean_data"),

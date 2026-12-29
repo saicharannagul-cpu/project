@@ -14,10 +14,12 @@ from models.training.train_all import (train_url_models, train_message_models,  
                                        train_brand_model, train_category_model)
 
 
-def main() -> None:
+def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("task_positional", nargs="?", choices=["all", "url", "message", "brand", "category"])
     ap.add_argument("--task", dest="task_option", choices=["all", "url", "message", "brand", "category"])
+    ap.add_argument("--fail-on-gaps", action="store_true",
+                    help="exit 3 when any task is skipped, not promoted or failed (GAP-021)")
     args = ap.parse_args()
     task = args.task_option or args.task_positional or "all"
     fns = {"url": train_url_models, "message": train_message_models,
@@ -134,7 +136,14 @@ def main() -> None:
         "\n".join(lines) + "\n", encoding="utf-8"
     )
     print("\nTraining run finished. See data/reports/unified_training_report.json and .md.")
+    print(f"Overall status: {overall}")
+    if overall != "completed":
+        print("WARNING: one or more tasks did not promote a model. "
+              "See the per-task status table above; skipped roles stay on rules-only behaviour.")
+        if args.fail_on_gaps:
+            return 3
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

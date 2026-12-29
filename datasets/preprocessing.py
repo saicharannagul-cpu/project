@@ -13,13 +13,19 @@ PREPROCESSING_VERSION = "1.0.0"
 _EXTRACT = tldextract.TLDExtract(suffix_list_urls=())
 _WS = re.compile(r"\s+")
 
+# Invisible format characters abused to split scam keywords (e.g. o\u200btp).
+# Stripped by normalize_message so every detector path sees the same text.
+ZERO_WIDTH_CHARS = "\u200b\u200c\u200d\ufeff"
+_ZERO_WIDTH_MAP = dict.fromkeys(map(ord, ZERO_WIDTH_CHARS), None)
+
 
 def normalize_message(text: str) -> str:
     """NFKC + whitespace collapse. Keep digits, currency and punctuation:
     they carry signal (amounts, OTPs, phone numbers)."""
     if text is None:
         return ""
-    return _WS.sub(" ", unicodedata.normalize("NFKC", str(text))).strip()
+    cleaned = unicodedata.normalize("NFKC", str(text)).translate(_ZERO_WIDTH_MAP)
+    return _WS.sub(" ", cleaned).strip()
 
 
 def normalize_url(url: str) -> str:

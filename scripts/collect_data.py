@@ -100,15 +100,15 @@ def collect(force: bool = False) -> dict:
 
     # Extract working CSV copies from the source ZIPs (raw ZIPs stay unchanged).
     import zipfile
+    from datasets.zip_safety import ZipSafetyError, read_first_matching_member
     for zname, suffix, out in [("phiusiil.zip", ".csv", "PhiUSIIL_Phishing_URL_Dataset.csv"),
                               ("tranco_top1m.csv.zip", ".csv", "top-1m.csv")]:
         zp, dest = RAW / zname, RAW / out
         if zp.exists() and not dest.exists():
             try:
-                with zipfile.ZipFile(zp) as z:
-                    member = next(n for n in z.namelist() if n.endswith(suffix))
-                    dest.write_bytes(z.read(member))
-            except (OSError, zipfile.BadZipFile, StopIteration) as exc:
+                _, content = read_first_matching_member(zp, suffix)
+                dest.write_bytes(content)
+            except (OSError, zipfile.BadZipFile, LookupError, ZipSafetyError) as exc:
                 log.warning("could not extract %s: %s", zname, exc)
 
     # ---- validation of raw files ----

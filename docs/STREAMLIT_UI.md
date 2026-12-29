@@ -20,7 +20,8 @@ Streamlit prints a local address (normally `http://localhost:8501`). Open it in 
 - Scan input stays in Streamlit session state only for displaying the latest result. Do not paste passwords, OTPs, PINs or other secrets.
 - The detector analyses submitted URLs locally and does not open them.
 - The system status view reads metadata and database counts; it does not deserialize model files.
-- A SAFE verdict is not a guarantee. Use official channels to verify requests.
+- No verdict is a guarantee — including `SAFE_WITH_SUFFICIENT_EVIDENCE`. Use official channels to verify requests.
+- Input is capped at 50,000 characters. Set the `DK_UI_TOKEN` environment variable to require an access token before the UI can be used.
 
 ## Scope
 

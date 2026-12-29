@@ -109,7 +109,7 @@ This file preserves the original imported rules snapshot. Runtime detection read
 **Execution path**
 1. `ThreatIndex.load()` loads registered domain strings into `verified_domains`.
 2. `DomainDetector` checks registered-domain membership and emits a bounded `verified_domain` signal.
-3. Risk aggregation treats this as positive evidence, not an unconditional SAFE verdict.
+3. Risk aggregation treats this as positive evidence, not an unconditional safe verdict (only allowlist- or guard-backed benign context yields SAFE_WITH_SUFFICIENT_EVIDENCE).
 
 **Important interpretation**
 - This is a curated positive reference register, not a complete allowlist.

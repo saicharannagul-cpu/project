@@ -53,8 +53,10 @@ the existing branch patterns. The full available suite remains the CI gate.
 
 - Scanning remains offline: it does not visit URLs, follow redirects, resolve
   DNS, or fetch page content.
-- A `SAFE` verdict means no configured indicators were found; it is not a
-  guarantee that a link or message is legitimate.
+- Verdicts never present absence of indicators as proof of safety:
+  `UNVERIFIED` means no evidence either way, `INSUFFICIENT_EVIDENCE` means
+  weak inconclusive indicators, and only `SAFE_WITH_SUFFICIENT_EVIDENCE`
+  asserts benign context — still not a guarantee of legitimacy.
 - The ML models remain auxiliary signals. Synthetic Indian-language and
   brand-lookalike examples do not establish real-world detection accuracy.
 - QR payload analysis is text/deep-link analysis. It is not image decoding.

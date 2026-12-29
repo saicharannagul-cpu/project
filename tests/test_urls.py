@@ -20,8 +20,8 @@ def engine():
     "https://www.sbi.co.in/", "https://www.hdfcbank.com/",
     "https://www.icicibank.com/", "https://www.axisbank.com/",
 ])
-def test_official_domains_are_safe(engine, url):
-    assert engine.scan_url(url).verdict == "SAFE"
+def test_official_domains_have_sufficient_evidence(engine, url):
+    assert engine.scan_url(url).verdict == "SAFE_WITH_SUFFICIENT_EVIDENCE"
 
 
 @pytest.mark.parametrize("url", [
@@ -30,8 +30,8 @@ def test_official_domains_are_safe(engine, url):
     "https://phonepe-secure.example.net/refund",
     "https://192.168.1.44/secure-login.example",
 ])
-def test_lookalike_domains_are_not_safe(engine, url):
-    assert engine.scan_url(url).verdict != "SAFE"
+def test_lookalike_domains_are_accused(engine, url):
+    assert engine.scan_url(url).verdict in {"SUSPICIOUS", "SCAM"}
 
 
 def test_brand_in_path_is_not_impersonation(engine):
@@ -69,15 +69,15 @@ def test_verified_phishing_feed_match_is_scam(engine):
 
 
 @pytest.mark.parametrize("value", ["", "not-a-url", "http:///missing-host", "   "])
-def test_malformed_and_empty_urls_do_not_crash(engine, value):
+def test_malformed_and_empty_urls_are_invalid_input(engine, value):
     r = engine.scan_url(value)
-    assert r.verdict == "UNVERIFIED"
+    assert r.verdict == "INVALID_INPUT"
     assert 0 <= r.risk_score <= 100
 
 
-def test_upi_qr_payload_is_payment_intent_not_a_scam(engine):
+def test_upi_qr_payload_is_unverified_payment_intent(engine):
     r = engine.scan_qr_payload("upi://pay?pa=merchant@ybl&am=250&cu=INR")
-    assert r.verdict == "SAFE"
+    assert r.verdict == "UNVERIFIED"
     res = analyse_upi_uri("upi://pay?pa=merchant@ybl&am=250&cu=INR")
     assert res.details["kind"] == "upi_intent"
 
@@ -90,8 +90,8 @@ def test_offline_operation_no_network(monkeypatch):
     monkeypatch.setattr(requests, "get", forbidden)
     monkeypatch.setattr(requests, "post", forbidden)
     e = RiskEngine(log_predictions=False)
-    assert e.scan_url("https://sbi.co.in/").verdict == "SAFE"
-    assert e.scan_message("Your OTP is 482913. Never share this code.").verdict == "SAFE"
+    assert e.scan_url("https://sbi.co.in/").verdict == "SAFE_WITH_SUFFICIENT_EVIDENCE"
+    assert e.scan_message("Your OTP is 482913. Never share this code.").verdict == "SAFE_WITH_SUFFICIENT_EVIDENCE"
 
 
 def test_userinfo_url_cannot_be_classified_safe(engine):
@@ -101,6 +101,6 @@ def test_userinfo_url_cannot_be_classified_safe(engine):
     assert any(i["id"] == "at_symbol_in_url" for i in r.matched_indicators)
 
 
-def test_cyrillic_paypal_homoglyph_url_is_not_safe(engine):
+def test_cyrillic_paypal_homoglyph_url_is_accused(engine):
     result = engine.scan_url("https://раураl.example/login")
-    assert result.verdict != "SAFE"
+    assert result.verdict in {"SUSPICIOUS", "SCAM"}

@@ -31,7 +31,7 @@ The Streamlit UI and command-line interface use the same Python detection engine
 | UPI QR parsing | Implemented | Reads UPI payment-intent fields without opening the link. |
 | Threat intelligence | Implemented, data-dependent | Checks local records from collected feeds; scans do not query feeds live. |
 | Machine learning | Implemented in code, conditional at runtime | Training and inference code exist, but the audited Git tree does not contain model binaries. |
-| Risk scoring | Implemented | Combines evidence and classifies SAFE, SUSPICIOUS or SCAM. |
+| Risk scoring | Implemented | Combines evidence and classifies into seven-way verdicts (SCAM, SUSPICIOUS, SAFE_WITH_SUFFICIENT_EVIDENCE, UNVERIFIED, INSUFFICIENT_EVIDENCE, INVALID_INPUT, ANALYSIS_FAILED). |
 | Streamlit UI | Implemented | Browser interface delegates to the same RiskEngine as the CLI. |
 | DNS / WHOIS / domain age / TLS / redirects / page content | Not implemented in scan path | The current URL scan is offline and does not visit submitted websites. |
 

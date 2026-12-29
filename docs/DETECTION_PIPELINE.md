@@ -123,7 +123,7 @@ Implemented in `RiskEngine._dimensions` and `_combine`:
 - When both message and domain risk are active, the engine combines them using the current 55% domain / 45% message weighting. When only one is active, it applies the current single-dimension factor. Verified threat evidence can raise the combined score.
 - Corroborated multi-group behavioural evidence and selected high-risk multi-part signals can impose bounded decision floors.
 - Selected fake-government/lure/brand combinations can also impose bounded heuristic floors.
-- Final score is clipped to 0–100 and mapped using `SAFE_MAX = 29.9` and `SCAM_MIN = 70.0`.
+- Final score is clipped to 0–100 and mapped to seven-way verdicts using `SAFE_MAX = 29.9` and `SCAM_MIN = 70.0` from `detection/evidence_aggregator.py` (`thresholds-v1-29.9-70.0`).
 - Confidence is an evidence-based heuristic indicator, not a calibrated probability of fraud.
 - The result includes matched indicators, evidence sources, explanation and recommended action.
 

@@ -22,7 +22,7 @@ def session(tmp_path):
 def test_retention_preview_does_not_delete_rows(session):
     now = datetime.now(timezone.utc)
     session.add_all([
-        PredictionLog(input_type="message", verdict="SAFE", created_at=now - timedelta(days=120)),
+        PredictionLog(input_type="message", verdict="SAFE_WITH_SUFFICIENT_EVIDENCE", created_at=now - timedelta(days=120)),
         PredictionLog(input_type="url", verdict="SCAM", created_at=now - timedelta(days=10)),
     ])
     session.commit()
@@ -36,7 +36,7 @@ def test_retention_preview_does_not_delete_rows(session):
 def test_retention_apply_deletes_only_expired_rows(session):
     now = datetime.now(timezone.utc)
     session.add_all([
-        PredictionLog(input_type="message", verdict="SAFE", created_at=now - timedelta(days=120)),
+        PredictionLog(input_type="message", verdict="SAFE_WITH_SUFFICIENT_EVIDENCE", created_at=now - timedelta(days=120)),
         PredictionLog(input_type="url", verdict="SCAM", created_at=now - timedelta(days=10)),
     ])
     session.commit()
