@@ -374,7 +374,7 @@ differences:
 
 | Situation | Reported as | Why |
 |---|---|---|
-| Text detector says `SCAM` / `SUSPICIOUS` | unchanged | Erring toward caution is correct: verify through official channels |
+| Text detector says `SCAM` / `SUSPICIOUS` | unchanged | Erring toward caution is correct: verify through official channels. A spoken digital-arrest script ("CBI officer... transfer 50,000... do not tell anyone") now reaches `SCAM` because the transcript carries the amount and the secrecy demand |
 | Text detector says `SAFE_WITH_SUFFICIENT_EVIDENCE` | **`UNVERIFIED`** + `asr_adjustment` | A machine transcript cannot *prove* legitimacy; a dropped "not" or an invented word would become a false assurance |
 | No speech, decode failure, model missing | **no verdict at all** (`asr.status`) | "Could not analyse" must never be read as "safe" |
 

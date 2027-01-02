@@ -54,28 +54,54 @@ def load_kb(path: Path | None = None) -> dict[str, Any]:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+CLAUSE_SEPARATORS = (". ", "।", ", ", "; ", " व ", " और ", " and ", " then ", " परंतु ")
+
+
+def _negated_before(low: str, index: int) -> bool:
+    """True when the current clause warns the reader instead of asking them.
+
+    "Do not share your OTP" is a WARNING, not a credential request. Only the
+    current CLAUSE is inspected, so a negation in an earlier clause
+    ("...do not tell anyone, and transfer the deposit") does not suppress the
+    indicator that follows it.
+    """
+    window = low[max(0, index - 45):index]
+    for separator in CLAUSE_SEPARATORS:
+        cut = window.rfind(separator)
+        if cut >= 0:
+            window = window[cut + len(separator):]
+    return any(marker in window for marker in NEGATION_MARKERS)
+
+
+def _regex_hit(low: str, patterns: list[str]) -> str:
+    """First indicator regex that matches outside a negating clause."""
+    for pattern in patterns:
+        try:
+            match = re.search(pattern, low, re.IGNORECASE)
+        except re.error:
+            continue  # a malformed pattern must never break detection
+        if match and not _negated_before(low, match.start()):
+            return match.group(0)[:80]
+    return ""
+
+
 def match_indicators(text: str, kb: dict[str, Any] | None = None) -> list[IndicatorHit]:
     kb = kb or load_kb()
     low = normalize_message(text).lower()
     hits: list[IndicatorHit] = []
     for ind in kb["indicator_library"]:
-        for phrase in ind["any_of"]:
-            idx = low.find(phrase.lower())
-            if idx < 0:
-                continue
-            # "do not share your OTP" is a WARNING, not a credential request.
-            # Only inspect the current CLAUSE: a negation in a previous clause
-            # ("...do not tell anyone, and transfer the deposit") must not
-            # suppress the payment indicator in the following clause.
-            window = low[max(0, idx - 45):idx]
-            for sep in (". ", "।", ", ", "; ", " व ", " और ", " and ", " then ", " परंतु "):
-                j = window.rfind(sep)
-                if j >= 0:
-                    window = window[j + len(sep):]
-            if any(n in window for n in NEGATION_MARKERS):
-                continue
+        phrase = ""
+        for candidate in ind.get("any_of", []):
+            index = low.find(candidate.lower())
+            if index >= 0 and not _negated_before(low, index):
+                phrase = candidate
+                break
+        if not phrase:
+            # Structured indicators (amounts, QR wording) need a pattern, not a
+            # fixed phrase list: "transfer 50000", "pay Rs 5,000", "QR scan karo".
+            phrase = _regex_hit(low, list(ind.get("regex", []) or []))
+        if phrase:
             hits.append(IndicatorHit(ind["id"], ind["group"], float(ind["weight"]), phrase))
-            break
     return hits
 
 
@@ -88,7 +114,6 @@ def pattern_hits(text: str, kb: dict[str, Any] | None = None) -> list[dict[str, 
     """Patterns fire only when their structured conditions are satisfied."""
     kb = kb or load_kb()
     hits = match_indicators(text, kb)
-    groups = {h.group for h in hits}
     by_id = {h.id: h for h in hits}
     out = []
     for p in kb["patterns"]:

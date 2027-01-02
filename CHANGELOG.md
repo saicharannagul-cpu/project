@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased - message-coverage fix (digital arrest / UPI collect)
+
+Real scripts name an amount ("transfer 50,000") and use chat wording ("QR ko
+scan karo"), which the fixed-phrase `payment_redirect` / `collect_request_qr`
+indicators could never match. As a result the curated critical patterns
+`IN-DA-001` (digital arrest) and `IN-UPI-001` (collect-request trap) never fired
+for genuine wording: a textbook digital-arrest script came back
+`INSUFFICIENT_EVIDENCE` (21.6) and a Hinglish refund/QR/PIN message
+`SUSPICIOUS` (30.0).
+
+- `features/text_features.py`: indicators may declare `regex` patterns in
+  addition to `any_of` phrases; the clause-scoped negation guard now covers both
+  (so "do not transfer 5000 to anyone" stays a warning, not evidence), and a
+  malformed pattern is skipped instead of breaking detection.
+- Knowledge base (`payment_redirect`, `collect_request_qr`) and its generator
+  `scripts/build_knowledge_base.py` gain amount-bearing demand patterns
+  (`transfer|send|pay|deposit` + amount, "transfer the money", Indic verbs) and
+  the QR wording used in real chats ("qr ko scan", "qr scan karo", "scan the qr",
+  "क्यूआर कोड स्कैन").
+- Effect: digital-arrest scripts (English and Hindi) now grade `SCAM` (78.0) and
+  Hinglish collect-request scams `SCAM` (86.1); genuine OTP notices still grade
+  `SAFE_WITH_SUFFICIENT_EVIDENCE` and ordinary amounts stay `UNVERIFIED`.
+- 17 regression tests in `tests/test_message_coverage_regressions.py`, including
+  a builder/KB drift guard and a voice-transcript digital-arrest case.
+
 ## Unreleased — voice / call-recording scanning (TinyASR)
 
 Optional, additive feature: forward a recorded scam call or voice note, the

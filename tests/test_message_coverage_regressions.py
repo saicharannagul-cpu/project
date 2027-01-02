@@ -1,0 +1,139 @@
+"""Regression tests for message-detection coverage gaps.
+
+Context: a textbook "digital arrest" script ("This is CBI officer... transfer
+50000... do not tell anyone") scored 21.6 and came back INSUFFICIENT_EVIDENCE,
+and a Hinglish "refund -> scan QR -> enter UPI PIN" message scored 30.0. Both
+carried every element the curated critical patterns (IN-DA-001, IN-UPI-001)
+require, but the *_payment_ indicator only matched literal phrases such as
+"transfer the amount" - real scripts name an amount.
+
+The fix adds structured (regex) indicators for amount-bearing demands and the QR
+wording used in real chats, while keeping the negation guard so genuine warnings
+("do not transfer 5000 to anyone") are not treated as scam evidence.
+"""
+from __future__ import annotations
+
+import pytest
+
+from detection.risk_engine import RiskEngine
+from features.text_features import load_kb, match_indicators
+
+DIGITAL_ARREST_EN = (
+    "This is CBI officer Sharma. A warrant is issued against you. Stay on video call "
+    "and transfer 50000 to verify your account, do not tell anyone."
+)
+DIGITAL_ARREST_HI = (
+    "यह सीबीआई है, आपके खिलाफ मनी लॉन्ड्रिंग का मामला दर्ज है। वीडियो कॉल पर बने रहें, "
+    "किसी को न बताएं और नाम साफ करने के लिए सिक्योरिटी डिपॉजिट जमा करें।"
+)
+HINGLISH_UPI = (
+    "Sir aapko refund chahiye? Is QR ko scan karo aur UPI PIN daalo, "
+    "2500 rupees credit ho jayenge."
+)
+LEGIT_OTP = "Your OTP for login is 771204. Do not share this code with anyone. - HDFC Bank"
+
+
+def _verdict(text: str) -> dict:
+    return RiskEngine(log_predictions=False).scan(text, "message").as_dict()
+
+
+def _groups(text: str) -> set[str]:
+    return {hit.group for hit in match_indicators(text)}
+
+
+@pytest.mark.parametrize("text", [
+    "transfer 50000 to verify your account",
+    "please pay Rs 5,000 as the processing charge",
+    "send ₹2,500 to release the parcel",
+    "transfer the money and stay on the call",
+    "रक्कम ट्रांसफर करा",
+])
+def test_amount_bearing_demands_register_as_payment_evidence(text):
+    assert "payment" in _groups(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Do not transfer 5000 to anyone claiming to be from the bank.",
+    "We never ask you to send money to a new account.",
+    "किसी को भी 50000 रुपये ट्रांसफर न करें, धोखाधड़ी हो सकती है।",
+])
+def test_warnings_about_transfers_are_not_scam_evidence(text):
+    """A negation in the same clause keeps a benign warning benign."""
+    assert "payment" not in _groups(text)
+
+
+def test_malformed_indicator_regex_is_ignored():
+    kb = {"indicator_library": [
+        {"id": "broken", "group": "payment", "weight": 2.0, "any_of": [], "regex": ["("]},
+        {"id": "fine", "group": "credential", "weight": 2.0,
+         "any_of": ["upi pin"], "regex": []},
+    ], "patterns": []}
+    hits = match_indicators("enter your upi pin now", kb)
+    assert [hit.id for hit in hits] == ["fine"]
+
+
+def test_digital_arrest_script_is_graded_as_scam():
+    for text in (DIGITAL_ARREST_EN, DIGITAL_ARREST_HI):
+        result = _verdict(text)
+        assert result["verdict"] in {"SCAM", "SUSPICIOUS"}, result
+        assert result["risk_score"] >= 60, result["risk_score"]
+        assert "pattern_IN-DA-001" in {i["id"] for i in result["matched_indicators"]}
+
+
+def test_hinglish_upi_collect_trap_is_not_downgraded_to_unverified():
+    result = _verdict(HINGLISH_UPI)
+    assert result["verdict"] in {"SCAM", "SUSPICIOUS"}, result
+    assert "pattern_IN-UPI-001" in {i["id"] for i in result["matched_indicators"]}
+
+
+def test_genuine_otp_notice_stays_safe_with_sufficient_evidence():
+    result = _verdict(LEGIT_OTP)
+    assert result["verdict"] == "SAFE_WITH_SUFFICIENT_EVIDENCE"
+    assert result["risk_score"] == 0.0
+
+
+@pytest.mark.parametrize("text", [
+    "Please transfer 5000 to my account for the rent, thanks.",
+    "Kal meeting 4 baje hai, please on time aa jaana.",
+    "Your salary of 45000 has been credited to your account.",
+])
+def test_ordinary_amounts_do_not_raise_a_verdict(text):
+    result = _verdict(text)
+    # A genuine credit notice may reach SAFE_WITH_SUFFICIENT_EVIDENCE through the
+    # legitimate-context guard; what matters is that no risk evidence appears.
+    assert result["verdict"] in {"UNVERIFIED", "SAFE_WITH_SUFFICIENT_EVIDENCE"}, result
+    assert result["risk_score"] == 0.0
+
+
+def test_knowledge_base_matches_its_builder():
+    """The checked-in KB must stay in sync with scripts/build_knowledge_base.py."""
+    import scripts.build_knowledge_base as builder
+
+    saved = {item["id"]: item for item in load_kb()["indicator_library"]}
+    built = {item["id"]: item for item in builder.INDICATORS}
+    for indicator_id in ("payment_redirect", "collect_request_qr"):
+        assert saved[indicator_id].get("regex") == built[indicator_id].get("regex")
+        assert set(built[indicator_id]["any_of"]) <= set(saved[indicator_id]["any_of"])
+
+
+def test_voice_transcript_of_a_digital_arrest_call_reaches_a_scam_verdict():
+    """The reason the voice feature exists: spoken scripts must be graded."""
+    from detection.voice_detector import scan_audio
+
+    class FakeTranscriber:
+        def status(self):
+            from detection.asr.transcriber import ASRStatus
+            return ASRStatus(available=True, reasons=[], lib_version=10)
+
+        def decode_and_transcribe(self, data, *, filename="", language=None, beam=0, progress=None):
+            from detection.asr.transcriber import TRANSCRIPT_OK, Transcript
+            return None, Transcript(status=TRANSCRIPT_OK, text=DIGITAL_ARREST_EN.lower(),
+                                    language="en", language_name="English", pack="en-ru-uk.tzf")
+
+        def close(self):
+            pass
+
+    report = scan_audio(RiskEngine(log_predictions=False), b"RIFF....",
+                        filename="call.wav", transcriber=FakeTranscriber())
+    assert report["verdict"] in {"SCAM", "SUSPICIOUS"}, report
+    assert report["transcript_derived"] is True
