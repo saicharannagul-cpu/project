@@ -23,9 +23,12 @@ script; every text/URL/QR path is unchanged and works with TinyASR absent.
   verdict is produced) and `python main.py status` now reports `voice_asr`.
 - `scripts/fetch_tinyasr_models.py` fetches/unpacks packs (`--list`,
   `--languages`, `--india`, `--dry-run`, `--offline`).
+- `DK_ASR_MODEL_CACHE` (default 2) caps how many ~120 MB packs stay in RAM, so
+  memory-constrained hosts and phones can keep exactly one loaded.
 - `docs/TINYASR_VOICE_SCAMS.md` documents the pipeline, install steps, Indian
-  language coverage and upstream WER numbers, privacy/security properties and
-  the validation gaps.
+  language coverage and upstream WER numbers, the measured MB/RAM footprint
+  (code, per-pack download/disk/RAM, all-India totals) with four mobile
+  deployment options, privacy/security properties and the validation gaps.
 - 37 new tests in `tests/test_tinyasr_voice.py`; the full suite passes without
   the native library, the model packs or any network access.
 

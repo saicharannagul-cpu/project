@@ -116,6 +116,10 @@ python main.py voice --input data/raw/call.wav --lang hi --no-log
 streamlit run app.py   # tab: "🎙️ Voice / call recording"
 ```
 
+Footprint: ~135 KB of Python code, and for the Hindi + Marathi + Urdu set
+~37 MiB to download once, ~45 MB on disk and ~125 MB RAM while transcribing. See
+[sizing and the four mobile deployment options](docs/TINYASR_VOICE_SCAMS.md#6-footprint-mb-and-running-it-on-a-phone).
+
 Verdict rules for audio are deliberately strict: a missing, failed or empty
 transcription produces **no verdict** (never a safe one), and a machine
 transcript can never reach `SAFE_WITH_SUFFICIENT_EVIDENCE` — it is downgraded to

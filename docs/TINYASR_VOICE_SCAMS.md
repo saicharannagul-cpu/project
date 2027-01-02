@@ -224,7 +224,97 @@ Notes that matter in practice:
 
 ---
 
-## 6. What the URLs and commands look like
+## 6. Footprint (MB) and running it on a phone
+
+### 6.1 What the integration itself adds
+
+The Python side is small: **~135 KB** of code, docs and tests (1,871 lines), and
+**no model binary is stored in Git** - packs live in `data/tinyasr/`, which is
+git-ignored. Sizes below are either measured here or taken from the TinyASR
+model card (`~`, documented sizes); unpacked disk sizes are estimates because
+the `.gz` is streamed and deleted after unpacking.
+
+| Component | Download (once) | On disk | Peak RAM |
+|---|---|---|---|
+| Python integration (`detection/asr/`, `voice_detector.py`, script, tests) | - | **135 KB** (measured) | ~0 |
+| `libtinyasr` shared object, per ABI | - | a few MB - **measure after `cargo build`** (strip/LTO makes it smaller) | shared with the pack |
+| `hi-mr-ur.tzf` (Hindi, Marathi, Urdu) | 30.4 MiB | ~35 MB (est.) | ~120 MB |
+| `silero_vad.onnx` | ~2 MiB | ~2 MB | ~10 MB |
+| `tinylid.bin` (spoken-language ID) | ~4 MiB | ~4 MB | ~5 MB |
+| `tinypar.tpar` (paragraphs, optional) | ~0.7 MiB | <1 MB | small |
+
+**Typical single-language install (Hindi + Marathi + Urdu, the common Indian
+case):**
+
+| | Value |
+|---|---|
+| Download once | **~37 MiB** |
+| Disk after install | **~45 MB** (pack + VAD + tinylid + tinypar, `.gz` removed) |
+| RAM while transcribing | **~125-135 MB** (one pack loaded; the handle is freed on eviction) |
+| RAM if two packs are cached | up to ~240 MB - set `DK_ASR_MODEL_CACHE=1` on phones |
+
+**Every Indian-language pack** (needed only for multi-lingual deployments):
+
+| Pack | Languages | Download |
+|---|---|---|
+| `hi-mr-ur.tzf` | Hindi, Marathi, Urdu | 30.4 MiB |
+| `ta-te-kn-ml.tzf` | Tamil, Telugu, Kannada, Malayalam | 37.0 MiB |
+| `bn.tzf` | Bengali | 34.2 MiB |
+| `gu-bn-pa-si-or-as.tzf` | Gujarati, Punjabi, Odia, Assamese, Sinhala | 36.5 MiB |
+| `en-ru-uk.tzf` | English (+ Russian, Ukrainian) | 31.9 MiB |
+| helpers | VAD + tinylid + tinypar | ~6.7 MiB |
+| **total** | | **~177 MiB download / ~200 MB disk** |
+
+Peak RAM does not grow with that total: only the packs actually loaded count.
+
+### 6.2 The detector is the larger number
+
+Measured install on the machine that built this feature: `numpy` 41 MB, `scipy`
+107 MB, `scikit-learn` 46 MB, `pandas` 77 MB, `streamlit` 38 MB, `sqlalchemy`
+27 MB - roughly **337 MB of Python dependencies** for the engine as shipped.
+That is why "install Digital Kavach on a phone" is a deployment decision, not a
+copy of one folder: the ASR is the cheap part, the Python engine is the heavy
+part.
+
+### 6.3 Four ways to get voice scanning onto a phone
+
+| Option | Phone footprint | Where the audio goes | Effort |
+|---|---|---|---|
+| **A. Phone browser -> Streamlit on your laptop/PC** (works today) | **0 MB** on the phone | to *your* host over the LAN - never to a cloud | none; set `DK_UI_TOKEN` before exposing it |
+| **B. PWA with the TinyASR WebAssembly build** (`web/` upstream) | **~31-38 MB** cached once in browser storage, then offline | stays on the phone; only the transcript text is sent to the Python API | medium |
+| **C. Native Android/iOS app** with `libtinyasr` + one pack, detector over an API | **~40-50 MB** app growth (pack + helpers + `.so` per ABI); or on-demand packs | stays on the phone | medium (JNI bridge + API) |
+| **D. Termux all-in-one demo** | several hundred MB (Python + Rust toolchain + deps) | on the phone | only for developers |
+
+**Option C build commands** (Android; iOS uses `aarch64-apple-ios` and links the
+static `libtinyasr.a`):
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi
+cargo build --release --features c-api --target aarch64-linux-android
+# link target/aarch64-linux-android/release/libtinyasr.a through a small JNI bridge,
+# ship include/tinyasr.h + include/tinylid.h, and add the pack as an asset
+```
+
+Packaging notes that carry over from this integration:
+
+- **ABI splits**: `arm64-v8a` covers essentially all current Android phones;
+  ship `armeabi-v7a` only if you must.
+- **Do not bundle every pack**: download on demand with the `models.json` +
+  `version` + SHA-256 logic already implemented in
+  `detection/asr/model_registry.py`; use Play Asset Delivery / an iOS asset
+  download for the first language.
+- **Memory**: one pack (~120 MB) fits comfortably on a 4 GB phone; keep
+  `DK_ASR_MODEL_CACHE=1` and give it 2-4 big-core threads
+  (`tinyasr_set_threads`; upstream recommends pinning to the big cores).
+- **Battery/time**: with ~20-40x realtime on phone-class ARM, a 2-minute call
+  transcribes in roughly 3-6 s.
+
+**Recommendation:** for evaluation today use Option A (nothing to install). For a
+shipped app, use Option B or C so the speech never leaves the device, and keep
+the rule engine either behind an API or port it separately - it is the part that
+determines the real mobile footprint.
+
+## 7. What the URLs and commands look like
 
 ### Streamlit UI
 
@@ -276,7 +366,7 @@ print(report["verdict"], report["transcript"])
 
 ---
 
-## 7. How to read a voice verdict
+## 8. How to read a voice verdict
 
 The transcript is graded by the **same** detector, thresholds and evidence
 aggregation as text (`thresholds-v1-29.9-70.0`), with three deliberate
@@ -303,7 +393,7 @@ evidence - that is the intended workflow, not an afterthought.
 
 ---
 
-## 8. Privacy and security properties
+## 9. Privacy and security properties
 
 - **No cloud inference, no telemetry.** Audio, transcripts and verdicts stay in
   process memory; the UI writes no prediction-log row for scans.
@@ -325,7 +415,7 @@ evidence - that is the intended workflow, not an afterthought.
 
 ---
 
-## 9. Performance expectations
+## 10. Performance expectations
 
 | Machine | Typical second-pass speed |
 |---|---|
@@ -344,7 +434,7 @@ So a 2-minute call usually transcribes in a few seconds. Costs to keep in mind:
 
 ---
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -361,7 +451,7 @@ So a 2-minute call usually transcribes in a few seconds. Costs to keep in mind:
 
 ---
 
-## 11. Validation status and honest limits
+## 12. Validation status and honest limits
 
 - Upstream WER numbers in §5 come from the TinyASR model card (FLEURS, Common
   Voice 17). They are **read-speech benchmarks**, not Indian scam-call accuracy.
@@ -375,7 +465,7 @@ So a 2-minute call usually transcribes in a few seconds. Costs to keep in mind:
 
 ---
 
-## 12. Licensing and attribution
+## 13. Licensing and attribution
 
 - **TinyASR** (library, INT4 runtime models, float32 checkpoints): Apache-2.0 -
   see the [model card](https://huggingface.co/TelegramMessenger/TinyASR) and
@@ -390,7 +480,7 @@ So a 2-minute call usually transcribes in a few seconds. Costs to keep in mind:
 
 ---
 
-## 13. Tests
+## 14. Tests
 
 ```bash
 python -m pytest tests/test_tinyasr_voice.py -q      # 37 tests, no library/network needed

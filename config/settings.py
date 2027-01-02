@@ -53,6 +53,9 @@ class Settings:
     asr_threads: int = int(os.environ.get("DK_ASR_THREADS", "4"))
     asr_language: str = os.environ.get("DK_ASR_LANGUAGE", "auto")
     asr_allow_download: bool = os.environ.get("DK_ASR_ALLOW_DOWNLOAD", "0") == "1"
+    #: How many loaded packs to keep in RAM (each is ~100-120 MiB). Set to 1 on
+    #: memory-constrained hosts such as phones.
+    asr_model_cache: int = int(os.environ.get("DK_ASR_MODEL_CACHE", "2"))
 
     def resolved_db_path(self) -> Path:
         p = self.db_path if self.db_path.is_absolute() else ROOT / self.db_path

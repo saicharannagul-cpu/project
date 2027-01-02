@@ -109,6 +109,7 @@ def cmd_voice(args: argparse.Namespace) -> int:
         allow_network=args.allow_download,
         max_seconds=args.max_seconds,
         max_bytes=args.max_bytes,
+        model_cache_size=SETTINGS.asr_model_cache,
     )
     progress = None
     if args.progress:  # pragma: no cover - terminal UI

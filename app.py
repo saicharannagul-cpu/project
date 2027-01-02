@@ -61,6 +61,7 @@ def get_asr_transcriber():
         allow_network=SETTINGS.asr_allow_download,
         max_seconds=SETTINGS.asr_max_seconds,
         max_bytes=SETTINGS.asr_max_upload_mb * 1024 * 1024,
+        model_cache_size=SETTINGS.asr_model_cache,
     )
 
 
