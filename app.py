@@ -135,7 +135,7 @@ def render_voice_result(report: dict[str, Any]) -> None:
     with st.expander("Transcript detail"):
         words = asr.get("words") or []
         if words:
-            st.dataframe(words, use_container_width=True, hide_index=True)
+            st.dataframe(words, width="stretch", hide_index=True)
         else:
             st.caption("No word-level timings were returned.")
         st.json({
@@ -202,7 +202,7 @@ def render_result(result: dict[str, Any]) -> None:
     indicators = result.get("matched_indicators") or []
     st.markdown(f"**Matched evidence ({len(indicators)})**")
     if indicators:
-        st.dataframe(indicators, use_container_width=True, hide_index=True)
+        st.dataframe(indicators, width="stretch", hide_index=True)
     else:
         st.caption("No indicators were matched. This is not proof that the content is safe.")
     with st.expander("Technical details"):
@@ -258,7 +258,7 @@ def main() -> None:
         )
         left, right = st.columns([1, 4])
         with left:
-            scan_clicked = st.button("Analyse safely", type="primary", use_container_width=True)
+            scan_clicked = st.button("Analyse safely", type="primary", width="stretch")
         with right:
             st.caption("Submitted URLs are analysed by the local engine; the UI does not open them.")
         if scan_clicked:
@@ -324,7 +324,7 @@ def main() -> None:
                 if too_large:
                     st.error(f"File exceeds the {UI_MAX_AUDIO_MB} MB limit. Trim the recording.")
             run = st.button("Transcribe and analyse", type="primary",
-                            disabled=upload is None or too_large, use_container_width=False)
+                            disabled=upload is None or too_large, width="content")
             if run and upload is not None:
                 bar = st.progress(0.0, text="Transcribing locally…")
 
@@ -366,10 +366,10 @@ def main() -> None:
             if status["database_counts"]:
                 st.dataframe([{"table": key, "records": value}
                               for key, value in status["database_counts"].items()],
-                             use_container_width=True, hide_index=True)
+                             width="stretch", hide_index=True)
             st.markdown("**Model artifacts found**")
             if status["models"]:
-                st.dataframe(status["models"], use_container_width=True, hide_index=True)
+                st.dataframe(status["models"], width="stretch", hide_index=True)
             else:
                 st.info("No saved .joblib model artifacts found. Rule and knowledge-base detection remains available.")
             st.markdown("**Voice scanning (TinyASR, optional)**")
@@ -386,7 +386,7 @@ def main() -> None:
                     st.dataframe([{"language": row["name"], "pack": row["pack"],
                                    "pack_version": row["pack_version"]}
                                   for row in installed],
-                                 use_container_width=True, hide_index=True)
+                                 width="stretch", hide_index=True)
                     st.caption(f"Model cache: `{voice_status.models_dir}`")
                 else:
                     for reason in voice_status.reasons:
