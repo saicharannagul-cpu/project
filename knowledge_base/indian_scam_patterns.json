@@ -134,7 +134,19 @@
         "सिक्युरिटी डिपॉझिट",
         "रक्कम ट्रान्सफर करा",
         "पैसे पाठवा",
-        "डिपॉझिट भरा"
+        "डिपॉझिट भरा",
+        "complete payment",
+        "complete the payment",
+        "pay the bill",
+        "pay your bill",
+        "clear the dues",
+        "clear outstanding dues",
+        "pay outstanding",
+        "bill payment",
+        "भुगतान पूरा करें",
+        "बिल का भुगतान",
+        "बिल भरा",
+        "देयक भरा"
       ],
       "regex": [
         "\\b(?:transfer|send|pay|deposit)\\s+(?:rs\\.?|inr|₹)?\\s*[0-9][0-9,]{2,}",
@@ -297,7 +309,19 @@
         "एपीके",
         "हे अ‍ॅप इन्स्टॉल करा",
         "स्क्रीन शेअर",
-        "एपीके"
+        "एपीके",
+        "download the app",
+        "download the application",
+        "download the updated",
+        "download updated",
+        "install the app",
+        "install the application",
+        "billing application",
+        "billing app",
+        "updated application",
+        "app download",
+        "apk download",
+        ".apk"
       ]
     },
     {
@@ -349,7 +373,10 @@
         "सिम बंद",
         "पॉलिसी बंद",
         "बिल थकबाकी",
-        "खाते निलंबित"
+        "खाते निलंबित",
+        "unpaid bill",
+        "bill due",
+        "dues pending"
       ]
     },
     {
@@ -403,7 +430,23 @@
         "बकाया बिल",
         "वीज बिल",
         "कनेक्शन तोडले",
-        "थकबाकी"
+        "थकबाकी",
+        "electricity connection",
+        "electricity bill is",
+        "unpaid bill",
+        "power bill",
+        "disconnection notice",
+        "connection will be disconnected",
+        "disconnected today",
+        "electricity board",
+        "state electricity",
+        "msedcl",
+        "mahadiscom",
+        "mahavitaran",
+        "बिजली कनेक्शन",
+        "बिजली का बिल",
+        "वीज कनेक्शन",
+        "वीज बिल भरा"
       ]
     },
     {

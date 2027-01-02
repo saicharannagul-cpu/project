@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased - utility/APK-delivery scam coverage
+
+An MSEDCL-style message ("your electricity connection will be disconnected today...
+download the updated billing application... bill.apk") graded `INSUFFICIENT_EVIDENCE`
+(23.85): only `pressure_deadline` matched, so `IN-ELEC-001` (utility scam) could
+never satisfy its `utility_context` + ``payment`` gate, and the APK link was only
+a weak URL signal.
+
+- Knowledge base + builder (`EXTRA_INDICATOR_PHRASES`): real phrasings added to
+  `utility_context` ("electricity connection", "unpaid bill", "disconnection
+  notice", MSEDCL/Mahadiscom/Mahavitaran, Indic variants), `payment_redirect`
+  ("complete payment", "pay the bill", "clear the dues"), `remote_access`
+  ("download the updated", "billing application", "app download", ".apk") and
+  `verification_claim` ("unpaid bill", "bill due").
+- Effect: the reported MSEDCL scam (English and Hindi) now grades `SCAM` (78.0)
+  with `pattern_IN-ELEC-001` plus `embedded_downloadable_file_in_path`; ordinary
+  bill notices stay `UNVERIFIED` (0.0) and Hinglish "aapka"/"apka" is not read
+  as an `.apk` reference.
+- Builder additions are a separate, idempotent `EXTRA_INDICATOR_PHRASES` map so a
+  rebuild keeps them; the drift test now compares every indicator, not just two.
+- 5 further regression tests (427 passed, 10 skipped).
+
 ## Unreleased - message-coverage fix (digital arrest / UPI collect)
 
 Real scripts name an amount ("transfer 50,000") and use chat wording ("QR ko

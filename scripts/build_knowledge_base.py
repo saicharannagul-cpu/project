@@ -105,6 +105,15 @@ INDICATORS = [
                 "मैं आपका बॉस", "मेरा नया नंबर", "मी तुझा मित्र", "माझा नवीन नंबर", "तातडीने पैसे पाठव"]},
 ]
 
+# Real-world phrasings seen in forwarded scam messages. Kept here (instead of
+# inline) so the additions are idempotent and easy to audit; each phrase only
+# ever ADDS evidence, and patterns still require multi-group convergence.
+EXTRA_INDICATOR_PHRASES = {'utility_context': ['electricity connection', 'electricity bill is', 'unpaid bill', 'power bill', 'disconnection notice', 'connection will be disconnected', 'disconnected today', 'electricity board', 'state electricity', 'msedcl', 'mahadiscom', 'mahavitaran', 'बिजली कनेक्शन', 'बिजली का बिल', 'वीज कनेक्शन', 'वीज बिल भरा'], 'payment_redirect': ['complete payment', 'complete the payment', 'pay the bill', 'pay your bill', 'clear the dues', 'clear outstanding dues', 'pay outstanding', 'bill payment', 'भुगतान पूरा करें', 'बिल का भुगतान', 'बिल भरा', 'देयक भरा'], 'remote_access': ['download the app', 'download the application', 'download the updated', 'download updated', 'install the app', 'install the application', 'billing application', 'billing app', 'updated application', 'app download', 'apk download', '.apk'], 'verification_claim': ['unpaid bill', 'bill due', 'dues pending']}
+for _indicator in INDICATORS:
+    for _phrase in EXTRA_INDICATOR_PHRASES.get(_indicator["id"], []):
+        if _phrase not in _indicator["any_of"]:
+            _indicator["any_of"].append(_phrase)
+
 TAXONOMY = [
     ("banking_fraud", "Banking fraud", "Unauthorised account access, fake alerts and credential harvesting"),
     ("upi_fraud", "UPI fraud", "Collect requests, UPI PIN theft and payment-redirection tricks"),

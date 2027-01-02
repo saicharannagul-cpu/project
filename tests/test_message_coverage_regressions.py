@@ -111,9 +111,14 @@ def test_knowledge_base_matches_its_builder():
 
     saved = {item["id"]: item for item in load_kb()["indicator_library"]}
     built = {item["id"]: item for item in builder.INDICATORS}
-    for indicator_id in ("payment_redirect", "collect_request_qr"):
-        assert saved[indicator_id].get("regex") == built[indicator_id].get("regex")
-        assert set(built[indicator_id]["any_of"]) <= set(saved[indicator_id]["any_of"])
+    for indicator_id, indicator in built.items():
+        if indicator_id not in saved:
+            continue
+        assert saved[indicator_id].get("regex") == indicator.get("regex")
+        assert set(indicator["any_of"]) <= set(saved[indicator_id]["any_of"]), indicator_id
+    # The explicit real-world phrase additions must survive a rebuild.
+    for indicator_id, phrases in builder.EXTRA_INDICATOR_PHRASES.items():
+        assert set(phrases) <= set(saved[indicator_id]["any_of"]), indicator_id
 
 
 def test_voice_transcript_of_a_digital_arrest_call_reaches_a_scam_verdict():
@@ -137,3 +142,47 @@ def test_voice_transcript_of_a_digital_arrest_call_reaches_a_scam_verdict():
                         filename="call.wav", transcriber=FakeTranscriber())
     assert report["verdict"] in {"SCAM", "SUSPICIOUS"}, report
     assert report["transcript_derived"] is True
+
+
+# ---------------------------------------------------------------------------
+# Electricity-disconnection / APK-delivery scam (MSEDCL style)
+# ---------------------------------------------------------------------------
+
+MSEDCL_APK_EN = (
+    "MSEDCL Notice: Your electricity connection will be disconnected today due to an "
+    "unpaid bill. Download the updated billing application and complete payment "
+    "immediately: https://maha-bill-update.example/bill.apk"
+)
+MSEDCL_APK_HI = (
+    "बिजली विभाग सूचना: बकाया बिल के कारण आपका बिजली कनेक्शन आज काट दिया जाएगा। "
+    "अपडेटेड बिलिंग ऐप डाउनलोड करें और तुरंत भुगतान करें http://msedcl-bill.top/app.apk"
+)
+
+
+@pytest.mark.parametrize("text", [MSEDCL_APK_EN, MSEDCL_APK_HI])
+def test_electricity_disconnection_apk_scam_is_graded_as_scam(text):
+    """A utility threat plus an installable file is the current Android-trojan lure."""
+    result = _verdict(text)
+    assert result["verdict"] == "SCAM", result
+    ids = {item["id"] for item in result["matched_indicators"]}
+    assert "pattern_IN-ELEC-001" in ids
+    assert "embedded_downloadable_file_in_path" in ids
+
+
+@pytest.mark.parametrize("text", [
+    "Your electricity bill of Rs 1,240 for January has been generated. Pay through the "
+    "official MSEDCL app or https://www.mahadiscom.in. No disconnection is scheduled.",
+    "Aapka order kal deliver hoga, koi payment pending nahi hai.",
+])
+def test_utility_and_hinglish_messages_do_not_false_positive(text):
+    """"unpaid bill"/".apk" wording must not raise risk on ordinary messages."""
+    result = _verdict(text)
+    assert result["risk_score"] == 0.0, result
+    assert result["verdict"] in {"UNVERIFIED", "SAFE_WITH_SUFFICIENT_EVIDENCE"}
+
+
+def test_hinglish_aapka_is_not_read_as_an_apk_link():
+    from features.text_features import match_indicators
+
+    hits = match_indicators("aapka account update ho gaya hai, apka bill aa gaya")
+    assert all(hit.id != "remote_access" for hit in hits)
