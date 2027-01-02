@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased — voice / call-recording scanning (TinyASR)
+
+Optional, additive feature: forward a recorded scam call or voice note, the
+recording is transcribed **on the device** and the existing explainable detector
+grades the transcript. The network is used only by the explicit model-fetch
+script; every text/URL/QR path is unchanged and works with TinyASR absent.
+
+- New `detection/asr/` package: `audio.py` (decode → mono 16 kHz float32 with
+  byte/duration caps), `model_registry.py` (per-code version resolution of
+  `models.json`, HTTPS + host-allowlisted downloads, atomic gunzip, manifest with
+  SHA-256), `tinyasr_binding.py` (ctypes over `tinyasr.h`/`tinylid.h`),
+  `transcriber.py` (language policy, model-handle cache, never-raise results).
+- New `detection/voice_detector.py`: transcript → existing message detector, with
+  two honesty rules — no text means **no verdict**, and a machine transcript can
+  never reach `SAFE_WITH_SUFFICIENT_EVIDENCE` (downgraded to `UNVERIFIED` with
+  `asr_adjustment` evidence preserved).
+- Streamlit UI gains a **🎙️ Voice / call recording** tab (language picker,
+  local transcript with word timings, setup instructions when the library or
+  packs are missing) and a voice block in **System status**.
+- CLI gains `main.py voice --input ... --lang hi` (JSON report; exit 3 when no
+  verdict is produced) and `python main.py status` now reports `voice_asr`.
+- `scripts/fetch_tinyasr_models.py` fetches/unpacks packs (`--list`,
+  `--languages`, `--india`, `--dry-run`, `--offline`).
+- `docs/TINYASR_VOICE_SCAMS.md` documents the pipeline, install steps, Indian
+  language coverage and upstream WER numbers, privacy/security properties and
+  the validation gaps.
+- 37 new tests in `tests/test_tinyasr_voice.py`; the full suite passes without
+  the native library, the model packs or any network access.
+
 ## 0.1.0 — Phase 1: safety foundations (2026-12-29)
 
 Phase 1 exit gate: deterministic rules-only behaviour, honest verdicts, bounded

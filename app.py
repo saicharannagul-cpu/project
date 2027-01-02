@@ -17,6 +17,10 @@ ROOT = Path(__file__).resolve().parent
 #: rejects oversized input before analysis is attempted.
 UI_MAX_INPUT_CHARS = 50_000
 
+#: Audio uploads are capped before decoding or ASR inference.
+UI_MAX_AUDIO_MB = 25
+AUDIO_TYPES = ["wav", "mp3", "m4a", "aac", "ogg", "opus", "flac", "webm", "amr", "caf"]
+
 
 def is_ui_authorized(provided: str | None) -> bool:
     """Return True when the UI may be used.
@@ -45,6 +49,106 @@ def scan_input(value: str, scan_type: str, sender: str | None = None) -> dict[st
         raise ValueError("Enter a message, URL or QR payload first.")
     result = get_engine().scan(value, scan_type, sender=sender.strip() or None if sender else None)
     return result.as_dict()
+
+
+@st.cache_resource(show_spinner=False)
+def get_asr_transcriber():
+    """Load TinyASR once per process; never downloads models implicitly."""
+    from config.settings import SETTINGS
+    from detection.asr.transcriber import TinyASRTranscriber
+    return TinyASRTranscriber(
+        threads=SETTINGS.asr_threads,
+        allow_network=SETTINGS.asr_allow_download,
+        max_seconds=SETTINGS.asr_max_seconds,
+        max_bytes=SETTINGS.asr_max_upload_mb * 1024 * 1024,
+    )
+
+
+def scan_audio_input(data: bytes, filename: str, language: str | None) -> dict[str, Any]:
+    """Transcribe a local recording and grade the transcript (no upload, no log row)."""
+    from detection.voice_detector import scan_audio
+    return scan_audio(get_engine(), data, filename=filename, language=language,
+                      transcriber=get_asr_transcriber())
+
+
+def voice_language_options(status) -> list[tuple[str, str]]:
+    """Picker entries for installed packs: auto-detection first, then languages."""
+    options: list[tuple[str, str]] = [("auto", "Auto-detect spoken language")]
+    for row in status.languages:
+        if not row["installed"]:
+            continue
+        default = row["variants"][0] if row["variants"] else row["code"]
+        options.append((default, row["name"]))
+    return options
+
+
+def render_asr_setup(status) -> None:
+    """Explain exactly what is missing and how to install it, without guessing."""
+    from detection.voice_detector import SETUP_STEPS
+    st.info(
+        "Voice scans need a one-time local install: the TinyASR native library plus a "
+        "~30 MB speech pack per language group. Text, URL and QR scanning keep working "
+        "without it."
+    )
+    for reason in status.reasons:
+        st.markdown(f"- {reason}")
+    st.markdown("**Install (once, on this machine)**")
+    st.code("\n".join(SETUP_STEPS), language="bash")
+    with st.expander("Where Digital Kavach looks"):
+        st.write(f"**Model cache:** `{status.models_dir}`")
+        st.write(f"**Library path:** `{status.lib_path or 'not found'}`")
+        st.caption("Set DK_TINYASR_LIB and DK_TINYASR_DIR to override both.")
+
+
+def render_voice_result(report: dict[str, Any]) -> None:
+    """Show the local transcript next to the verdict it produced."""
+    from detection.voice_detector import DISCLAIMER
+    asr = report.get("asr") or {}
+    audio = report.get("audio") or {}
+    status = str(asr.get("status", "unknown"))
+    if audio:
+        bits = [f"{audio.get('duration_s', 0):.1f}s audio",
+                f"{audio.get('source_format', 'audio')}",
+                f"{audio.get('source_sample_rate', '?')} Hz"]
+        if audio.get("source_channels", 1) > 1:
+            bits.append(f"{audio['source_channels']} channels")
+        st.caption(" · ".join(bits))
+    if asr.get("language_name"):
+        confidence = asr.get("language_probability")
+        detected = "detected" if asr.get("language_auto_detected") else "selected"
+        suffix = f" ({confidence:.2f})" if asr.get("language_auto_detected") else ""
+        st.caption(f"Language {detected}: **{asr['language_name']}**{suffix} · "
+                   f"model pack `{asr.get('model_pack', 'n/a')}`")
+    if report.get("verdict"):
+        render_result(report["risk"])
+        st.warning(DISCLAIMER)
+    else:
+        st.error(asr.get("error") or "No verdict was produced for this audio.")
+        st.caption("Audio that could not be transcribed is never reported as safe.")
+        if status == "unavailable":
+            st.caption("See the setup steps above.")
+    if report.get("transcript"):
+        st.markdown("**Local transcript** (machine-generated, check it before acting)")
+        st.text_area("Transcript", value=report["transcript"], height=200,
+                     disabled=True, label_visibility="collapsed")
+    with st.expander("Transcript detail"):
+        words = asr.get("words") or []
+        if words:
+            st.dataframe(words, use_container_width=True, hide_index=True)
+        else:
+            st.caption("No word-level timings were returned.")
+        st.json({
+            "asr_status": status,
+            "audio_duration_s": audio.get("duration_s"),
+            "elapsed_s": asr.get("elapsed_s"),
+            "real_time_factor": asr.get("real_time_factor"),
+            "beam": asr.get("beam"),
+            "library_version": asr.get("library_version"),
+            "model_pack": asr.get("model_pack"),
+            "audio_notes": audio.get("notes", []),
+            "notes": asr.get("notes", []),
+            "verdict_adjustment": (report.get("risk") or {}).get("asr_adjustment"),
+        })
 
 
 def get_runtime_status() -> dict[str, Any]:
@@ -138,9 +242,10 @@ def main() -> None:
         st.caption("Auto detects a plain URL or analyses other content as a message.")
         sender = st.text_input("Sender (optional)", placeholder="e.g. BANK or unknown number")
         st.divider()
-        st.caption("Privacy: this UI disables prediction-log writes. Submitted content is processed locally by the detector.")
+        st.caption("Privacy: this UI disables prediction-log writes. Submitted text and audio are processed locally by the detector; nothing is uploaded.")
 
-    scan_tab, status_tab, about_tab = st.tabs(["🔍 Scan", "📊 System status", "ℹ️ About"])
+    scan_tab, voice_tab, status_tab, about_tab = st.tabs(
+        ["🔍 Scan", "🎙️ Voice / call recording", "📊 System status", "ℹ️ About"])
     with scan_tab:
         st.subheader("Check a suspicious message or link")
         value = st.text_area(
@@ -172,6 +277,81 @@ def main() -> None:
             st.divider()
             render_result(previous)
 
+
+    with voice_tab:
+        st.subheader("Check a suspicious call recording or voice message")
+        st.caption(
+            "The recording is transcribed on this machine by TinyASR and the transcript is "
+            "graded with the same explainable rules as a text message. The audio never leaves "
+            "this device and is not written to the prediction log."
+        )
+        asr_status = None
+        try:
+            asr_status = get_asr_transcriber().status()
+        except Exception as exc:  # noqa: BLE001 - the tab must stay usable
+            st.error(f"Voice scanning could not initialise ({type(exc).__name__}).")
+        if asr_status is not None and not asr_status.available:
+            render_asr_setup(asr_status)
+        elif asr_status is not None:
+            options = voice_language_options(asr_status)
+            lang_col, beam_col = st.columns([3, 2])
+            with lang_col:
+                language = st.selectbox(
+                    "Spoken language",
+                    options=options,
+                    format_func=lambda option: option[1],
+                    key="dk_voice_language",
+                    help="Auto-detection uses tinylid; pick the language manually when the "
+                         "speaker mixes languages (for example Hinglish).",
+                )
+            with beam_col:
+                st.caption("Language must be one of the installed packs. "
+                           "Download more with `scripts/fetch_tinyasr_models.py`.")
+            upload = st.file_uploader(
+                "Upload a call recording or voice message",
+                type=AUDIO_TYPES,
+                key="dk_voice_upload",
+                help=f"Up to {UI_MAX_AUDIO_MB} MB and "
+                     f"{get_asr_transcriber().max_seconds} seconds. WAV is decoded with the "
+                     "standard library; MP3/M4A/OGG need ffmpeg or the optional soundfile package.",
+            )
+            too_large = False
+            if upload is not None:
+                size_mb = upload.size / (1024 * 1024)
+                too_large = size_mb > UI_MAX_AUDIO_MB
+                st.caption(f"{upload.name} · {size_mb:.2f} MB")
+                if too_large:
+                    st.error(f"File exceeds the {UI_MAX_AUDIO_MB} MB limit. Trim the recording.")
+            run = st.button("Transcribe and analyse", type="primary",
+                            disabled=upload is None or too_large, use_container_width=False)
+            if run and upload is not None:
+                bar = st.progress(0.0, text="Transcribing locally…")
+
+                def _progress(value: float, _bar=bar) -> None:
+                    _bar.progress(min(1.0, max(0.0, float(value))),
+                                  text=f"Transcribing locally… {value * 100:.0f}%")
+
+                try:
+                    report = scan_audio_input(upload.getvalue(), upload.name, language[0])
+                    st.session_state["dk_voice_result"] = report
+                    st.session_state["dk_voice_file"] = upload.name
+                except Exception as exc:  # noqa: BLE001 - never crash the page
+                    st.error(f"Voice analysis could not complete ({type(exc).__name__}). "
+                             "Treat the recording as unverified.")
+                finally:
+                    bar.empty()
+            previous_voice = st.session_state.get("dk_voice_result")
+            if previous_voice:
+                st.divider()
+                if st.session_state.get("dk_voice_file"):
+                    st.caption(f"Result for `{st.session_state['dk_voice_file']}`")
+                render_voice_result(previous_voice)
+            st.caption(
+                "A transcript cannot certify that a call was genuine: scammers read from scripts "
+                "and speech-to-text makes mistakes. Verify money or credential requests through "
+                "the organisation's official app or number."
+            )
+
     with status_tab:
         st.subheader("Local engine status")
         if st.button("Refresh status"):
@@ -191,6 +371,28 @@ def main() -> None:
                 st.dataframe(status["models"], use_container_width=True, hide_index=True)
             else:
                 st.info("No saved .joblib model artifacts found. Rule and knowledge-base detection remains available.")
+            st.markdown("**Voice scanning (TinyASR, optional)**")
+            try:
+                voice_status = get_asr_transcriber().status()
+                voice_cols = st.columns(3)
+                voice_cols[0].metric("Voice scans",
+                                     "Ready" if voice_status.available else "Not installed")
+                voice_cols[1].metric("Library version",
+                                     voice_status.lib_version or "—")
+                voice_cols[2].metric("Speech packs", len(voice_status.installed_packs))
+                if voice_status.available:
+                    installed = [row for row in voice_status.languages if row["installed"]]
+                    st.dataframe([{"language": row["name"], "pack": row["pack"],
+                                   "pack_version": row["pack_version"]}
+                                  for row in installed],
+                                 use_container_width=True, hide_index=True)
+                    st.caption(f"Model cache: `{voice_status.models_dir}`")
+                else:
+                    for reason in voice_status.reasons:
+                        st.caption(f"- {reason}")
+                    st.caption("Install steps are in the Voice tab and docs/TINYASR_VOICE_SCAMS.md.")
+            except Exception as exc:  # noqa: BLE001
+                st.caption(f"Voice status unavailable ({type(exc).__name__}).")
         except Exception as exc:  # noqa: BLE001
             st.warning(f"Some status information is unavailable ({type(exc).__name__}).")
 
@@ -198,9 +400,12 @@ def main() -> None:
         st.subheader("What this tool does")
         st.markdown("""
         - Analyses suspicious messages, embedded links, URLs, domains and QR payloads.
+        - Optionally transcribes call recordings and voice messages locally with TinyASR
+          (~30 MB on-device model, Apache-2.0) and grades the transcript.
         - Combines explainable detection rules, offline threat intelligence and available locally trained models.
         - Shows evidence and a recommended next step instead of only returning a label.
         - Runs locally; it does not require a paid AI service.
+        - Never certifies a recording as safe: a machine transcript is not proof of legitimacy.
         
         **Important:** Digital Kavach is an assistive screening tool, not a guarantee that a message or website is safe. A safe-sufficient, unverified or insufficient-evidence result is not proof of legitimacy. Verify financial requests using the organisation's official app or trusted phone number.
         

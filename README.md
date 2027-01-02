@@ -27,6 +27,7 @@ See [the release-readiness register](docs/RELEASE_READINESS.md) for evidence and
 - Offline threat-intelligence lookup and SQLite prediction logging.
 - Explainable risk scores, matched evidence and recommended actions.
 - Optional locally trained ML models; rule-based analysis remains available when model binaries are absent.
+- Optional on-device **voice / call-recording** analysis: a local TinyASR model transcribes the audio and the same detector grades the transcript (see [the voice-scam guide](docs/TINYASR_VOICE_SCAMS.md)).
 
 Unknown or malformed inputs must not be interpreted as proof of safety. A low risk score is not a certificate of legitimacy. Check the actual verdict and evidence in each JSON report.
 
@@ -34,6 +35,7 @@ Unknown or malformed inputs must not be interpreted as proof of safety. A low ri
 
 - Python 3.11 or newer.
 - Windows PowerShell, macOS or Linux.
+- Optional: a Rust toolchain for voice scanning (builds `libtinyasr`; see [the voice guide](docs/TINYASR_VOICE_SCAMS.md)).
 - Network access is not required for local scans. Optional dataset collection and intelligence updates require network access.
 
 ## Installation
@@ -71,6 +73,7 @@ python main.py scan --type message --value "Your KYC will expire. Click the link
 python main.py scan --type url --value "https://example.com/login"
 python main.py scan --type auto --value "Your account will be blocked. Verify now at https://example.com"
 python main.py scan --type qr --value "upi://pay?pa=merchant@ybl&am=250&cu=INR"
+python main.py voice --input data/raw/call_recording.wav --lang hi   # optional, see below
 python main.py batch --input data/synthetic/indian_holdout_eval.csv --column text --type message
 python main.py status
 ```
@@ -88,6 +91,37 @@ streamlit run app.py
 ```
 
 Open the local URL printed by Streamlit (normally `http://localhost:8501`). The UI supports auto, message, URL and QR scans, evidence reports, and local model/database status. It disables prediction-log writes for UI scans. See [the Streamlit UI guide](docs/STREAMLIT_UI.md).
+
+## Voice and call-recording scans (optional)
+
+Forwarded scam calls and voice notes can be transcribed **on the local machine**
+with [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) (Apache-2.0,
+~30 MB per language pack) and then graded by the same explainable detector. No
+audio and no transcript is uploaded, and no paid API is used.
+
+This feature is opt-in. Text, URL and QR scanning work without it; until it is
+installed, the UI and `python main.py status` report exactly what is missing.
+
+```bash
+# 1) build the native library once (needs Rust)
+git clone https://github.com/dkaraush/tinyasr.git && cd tinyasr
+cargo build --release --features c-api
+export DK_TINYASR_LIB="$PWD/target/release/libtinyasr.so"
+
+# 2) fetch speech packs once (the only networked step)
+python scripts/fetch_tinyasr_models.py --languages hi,mr,en
+
+# 3) scan a recording locally
+python main.py voice --input data/raw/call.wav --lang hi --no-log
+streamlit run app.py   # tab: "🎙️ Voice / call recording"
+```
+
+Verdict rules for audio are deliberately strict: a missing, failed or empty
+transcription produces **no verdict** (never a safe one), and a machine
+transcript can never reach `SAFE_WITH_SUFFICIENT_EVIDENCE` — it is downgraded to
+`UNVERIFIED` with the original evidence preserved. Read
+[the TinyASR voice-scam guide](docs/TINYASR_VOICE_SCAMS.md) for the pipeline,
+language coverage, WER benchmarks, privacy properties and honest limits.
 
 ## Algorithm and source-code audit
 

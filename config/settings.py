@@ -11,6 +11,9 @@ MODELS = ROOT / "models" / "saved"
 REPORTS = ROOT / "reports"
 DATA_REPORTS = DATA / "reports"
 
+#: Local, offline cache for the optional TinyASR speech models (audio scans).
+ASR_DIR = Path(os.environ.get("DK_TINYASR_DIR", "") or (DATA / "tinyasr"))
+
 
 def load_env(path: Path | None = None) -> None:
     """Minimal .env loader. Never logs values. Does not override real env vars."""
@@ -40,6 +43,17 @@ class Settings:
     urlhaus_auth_key: str = os.environ.get("URLHAUS_AUTH_KEY", "")
     openphish_allowed: bool = os.environ.get("OPENPHISH_ALLOW_NONCOMMERCIAL_USE", "0") == "1"
 
+    # ---------------------------------------------------------------- voice
+    # Optional on-device ASR (TinyASR). Scanning stays entirely local; the
+    # network is only used by scripts/fetch_tinyasr_models.py to fetch weights.
+    tinyasr_dir: Path = field(default_factory=lambda: ASR_DIR)
+    tinyasr_lib: str = os.environ.get("DK_TINYASR_LIB", "")
+    asr_max_seconds: int = int(os.environ.get("DK_ASR_MAX_SECONDS", "300"))
+    asr_max_upload_mb: int = int(os.environ.get("DK_ASR_MAX_UPLOAD_MB", "25"))
+    asr_threads: int = int(os.environ.get("DK_ASR_THREADS", "4"))
+    asr_language: str = os.environ.get("DK_ASR_LANGUAGE", "auto")
+    asr_allow_download: bool = os.environ.get("DK_ASR_ALLOW_DOWNLOAD", "0") == "1"
+
     def resolved_db_path(self) -> Path:
         p = self.db_path if self.db_path.is_absolute() else ROOT / self.db_path
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -48,5 +62,5 @@ class Settings:
 
 SETTINGS = Settings()
 for _d in (DATA / "raw", DATA / "processed", DATA / "external", DATA / "synthetic",
-           DATA_REPORTS, MODELS, REPORTS):
+           DATA_REPORTS, MODELS, REPORTS, ASR_DIR):
     _d.mkdir(parents=True, exist_ok=True)

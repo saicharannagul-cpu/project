@@ -12,5 +12,6 @@ data/processed/*.csv
 data/processed/*.db
 data/external/*
 models/saved/*.joblib
+data/tinyasr/
 reports/*.png
 !**/.gitkeep
